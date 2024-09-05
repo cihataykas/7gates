@@ -1,14 +1,4 @@
 /** @type {import('next').NextConfig} */
-const nextConfig = {
-    redirects: async () => {
-       return [
-        {
-            source: '/',
-            destination: '/lab',
-            permanent: true,
-        }
-       ];
-    },
-};
+const nextConfig = {};
 
 export default nextConfig;
