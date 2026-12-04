@@ -5,6 +5,7 @@ import { prepareAudio } from './audio/engine';
 import { beginGenesis, genesis } from './scene/genesis';
 import { cleanName, NAME_MAX, usePlayer, validName } from './scene/player';
 import { sceneWarm } from './scene/warm-up';
+import { disintegrate } from './snap';
 
 const PROMPT_AFTER = 500; // ms after the page at the earliest
 const PROMPT_LATEST = 8000; // ms: shown by then even if the scene is not warm (or never mounts)
@@ -17,6 +18,7 @@ export default function NamePrompt() {
   const [value, setValue] = useState('');
   const [phase, setPhase] = useState<'hidden' | 'open' | 'leaving'>('hidden');
   const input = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     setValue(stored);
@@ -51,6 +53,12 @@ export default function NamePrompt() {
     e.preventDefault();
     if (!ok || phase !== 'open') return;
     setName(value);
+    // It goes to dust, pixel by pixel, carried off on the wind (or simply fades, with reduced motion).
+    const el = form.current;
+    if (el && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      void disintegrate(el, Math.max(2, Math.round(window.innerHeight / 450)), el.parentElement ?? document.body);
+      el.dataset.dust = 'true';
+    }
     setPhase('leaving');
     window.setTimeout(() => {
       beginGenesis();
@@ -60,7 +68,7 @@ export default function NamePrompt() {
 
   if (phase === 'hidden') return null;
   return (
-    <form className="name-prompt" data-phase={phase} onSubmit={submit} autoComplete="off">
+    <form ref={form} className="name-prompt" data-phase={phase} onSubmit={submit} autoComplete="off">
       <label htmlFor="traveler-name" className="name-title">
         Before the world begins,
         <br />

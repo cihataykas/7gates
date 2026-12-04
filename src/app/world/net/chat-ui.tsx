@@ -16,6 +16,7 @@ import { SAY_MAX } from './protocol';
 
 const TAG_H = 26; // CSS px a name tag stands over its anchor
 const HINT_H = 62; // CSS px a key prompt over the visitor takes (with the room under it)
+const EDGE = 12; // CSS px a bubble keeps from the window's sides
 const LOG_SHOW = 8; // lines in the log
 const LOG_FADE = 14; // s after the last line before the log fades
 
@@ -178,7 +179,12 @@ function Bubbles() {
         // The visitor's own prompts (Space, Shift) sit over their name: the bubble goes over those.
         const lift = self ? (keyHint.visible && keyHint.kind !== 'interact' ? HINT_H : 0) : (p as { lift: number }).lift;
         const y = Math.round(window.innerHeight / 2 - p.y - TAG_H - lift);
-        el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+        // Kept on screen near the edges; the tail still points at the speaker.
+        const half = el.offsetWidth / 2;
+        const bx = Math.round(Math.min(Math.max(x, half + EDGE), Math.max(half + EDGE, window.innerWidth - half - EDGE)));
+        const tail = `${Math.max(-half + 12, Math.min(half - 12, x - bx))}px`;
+        if (el.style.getPropertyValue('--tail') !== tail) el.style.setProperty('--tail', tail);
+        el.style.transform = `translate(${bx}px, ${y}px) translate(-50%, -100%)`;
       });
     };
     frame = requestAnimationFrame(tick);
