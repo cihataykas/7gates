@@ -9,26 +9,112 @@ import { say, useNet } from './connection';
 import { useMuted } from './mute';
 import { peerTags } from './presence';
 import { SAY_MAX } from './protocol';
+import { pixelDisc, stamp } from '../pixel-art';
 import { disintegrate } from '../snap';
 
 // Talking with the other travelers in the realm. Enter opens a line at the bottom left (Enter again says it, Escape
 // lets it go); what is said floats over its speaker's name for a few seconds and stays in a short log above the
 // line, which fades when nobody has spoken for a while. Only while connected.
+// On a phone there is no typing: a round talk button in the bottom-right corner (opposite the joystick), there only
+// while someone else is here, with a gold dot when they have said something; it opens a few ready phrases to say.
 
 const TAG_H = 26; // CSS px a name tag stands over its anchor
 const HINT_H = 62; // CSS px a key prompt over the visitor takes (with the room under it)
 const EDGE = 12; // CSS px a bubble keeps from the window's sides
 const LOG_SHOW = 8; // lines in the log
 const LOG_FADE = 14; // s after the last line before the log fades
+const PHRASES = ['hi!', 'follow me', 'look!', 'wow!', 'thanks!', 'bye!'];
+
+// The talk button: a dark disc in a gold ring with a cream speech bubble on it.
+const BUBBLE_ICON = ['.#########.', '###########', '##-##-##-##', '###########', '.#########.', '..##.......', '.##........'];
+const talkArt = () =>
+  pixelDisc(
+    19,
+    (d) => {
+      if (d > 9.5) return null;
+      if (d > 8.6) return 'rgba(43, 31, 74, 0.8)';
+      if (d > 7.6) return 'rgba(217, 166, 64, 0.85)';
+      if (d > 6.7) return 'rgba(43, 31, 74, 0.9)';
+      return 'rgba(12, 8, 24, 0.55)';
+    },
+    (ctx) => stamp(ctx, BUBBLE_ICON, 4, 6, '#f4e4c1', '#2b1f4a'),
+  );
 
 export default function ChatUi() {
   const online = useNet((s) => s.status === 'online');
+  const [touch, setTouch] = useState(false);
+  useEffect(() => setTouch(isTouch()), []);
   if (!online) return null;
   return (
     <>
       <Bubbles />
-      <Panel />
+      {touch ? <TouchTalk /> : <Panel />}
     </>
+  );
+}
+
+// On a phone: the talk button and, opened, the ready phrases over it; one tap says one (and closes them), a tap
+// anywhere else closes them.
+function TouchTalk() {
+  const muted = useMuted((s) => s.ids);
+  const all = useChat((s) => s.lines);
+  const realm = useRealm((s) => s.realm);
+  const counts = useNet((s) => s.counts);
+  const here = Math.max(0, (counts[realm] ?? 1) - 1);
+  const [menu, setMenu] = useState(false);
+  // When the phrases were last opened: anything newer from someone else lights the dot.
+  const [seen, setSeen] = useState(() => performance.now() / 1000);
+  const unread = all.some((l) => !l.self && !muted.includes(l.id) && l.at > seen);
+  const box = useRef<HTMLDivElement>(null);
+  const talk = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (talk.current) talk.current.style.backgroundImage = talkArt();
+    if (!here) setMenu(false);
+  }, [here]);
+  useEffect(() => {
+    if (!menu) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target instanceof Node && box.current?.contains(e.target))) setMenu(false);
+    };
+    window.addEventListener('pointerdown', away);
+    return () => window.removeEventListener('pointerdown', away);
+  }, [menu]);
+
+  if (!here) return null;
+  return (
+    <div ref={box} className="chat-touch touch-ui">
+      {menu && (
+        <ul className="chat-phrases" aria-label="Say">
+          {PHRASES.map((p) => (
+            <li key={p}>
+              <button
+                type="button"
+                onClick={() => {
+                  say(p);
+                  setMenu(false);
+                }}
+              >
+                {p}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button
+        ref={talk}
+        type="button"
+        className="chat-talk"
+        data-unread={unread && !menu}
+        aria-expanded={menu}
+        aria-label={`Talk (${here} here)`}
+        onClick={() => {
+          if (!menu && !canTalk()) return;
+          setMenu(!menu);
+          setSeen(performance.now() / 1000);
+        }}
+      />
+    </div>
   );
 }
 
@@ -48,8 +134,6 @@ function Panel() {
   const setOpen = useChat((s) => s.setOpen);
   const [text, setText] = useState('');
   const [quiet, setQuiet] = useState(false);
-  const [touch, setTouch] = useState(false);
-  useEffect(() => setTouch(isTouch()), []);
   const input = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
 
@@ -130,11 +214,11 @@ function Panel() {
               if (!text.trim()) close();
             }}
           />
-          <kbd>{touch ? 'send' : 'Enter'}</kbd>
+          <kbd>Enter</kbd>
         </form>
       ) : (
         <button type="button" className="chat-open" aria-label="Talk (Enter)" onClick={() => canTalk() && setOpen(true)}>
-          <kbd>{touch ? 'tap' : 'Enter'}</kbd> to talk
+          <kbd>Enter</kbd> to talk
           <span className="chat-count">{headcount(counts, realm)}</span>
         </button>
       )}

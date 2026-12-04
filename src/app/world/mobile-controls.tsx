@@ -5,6 +5,7 @@ import { controls, isTouch, stick } from './scene/controls';
 import { goFull } from './scene/fullscreen';
 import { genesis, GENESIS, genesisSince } from './scene/genesis';
 import { buzz } from './scene/haptics';
+import { pixelDisc } from './pixel-art';
 
 // Fingers instead of keys: a joystick in the bottom-left corner walks (and steers the light), a double tap anywhere
 // becomes light (or comes back down), a long press shapeshifts the light, and a plain tap uses what it lands on (only
@@ -15,26 +16,6 @@ const RADIUS = 46; // CSS px the knob travels from the middle
 const DEAD = 0.14; // tilt under this is no tilt
 const DOUBLE = { ms: 320, px: 48 };
 const HOLD = { ms: 480, px: 14 };
-
-// A round thing drawn cell by cell (so it is round and still pixel art): `paint` picks each cell's color from its
-// distance to the middle (in cells) and its position (-1..1 across, -1..1 down); null leaves it empty.
-function pixelDisc(cells: number, paint: (d: number, x: number, y: number) => string | null) {
-  const c = document.createElement('canvas');
-  c.width = c.height = cells;
-  const ctx = c.getContext('2d');
-  if (!ctx) return '';
-  const mid = cells / 2;
-  for (let gy = 0; gy < cells; gy++)
-    for (let gx = 0; gx < cells; gx++) {
-      const x = gx + 0.5 - mid;
-      const y = gy + 0.5 - mid;
-      const color = paint(Math.hypot(x, y), x / mid, y / mid);
-      if (!color) continue;
-      ctx.fillStyle = color;
-      ctx.fillRect(gx, gy, 1, 1);
-    }
-  return `url(${c.toDataURL()})`;
-}
 
 // The pad: a dark glassy disc in a gold ring, with a gold notch on each side.
 const pad = () =>

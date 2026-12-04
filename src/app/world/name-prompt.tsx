@@ -6,6 +6,7 @@ import { isTouch, portrait } from './scene/controls';
 import { beginGenesis, genesis } from './scene/genesis';
 import { cleanName, NAME_MAX, usePlayer, validName } from './scene/player';
 import { sceneWarm } from './scene/warm-up';
+import { useKeepStill } from './keep-still';
 import { disintegrate, pixelView } from './snap';
 
 const PROMPT_AFTER = 500; // ms after the page at the earliest
@@ -63,21 +64,8 @@ export default function NamePrompt() {
   }, [phase]);
   useEffect(() => () => view.current?.(), []);
 
-  // On a phone, the keyboard coming up must not carry the page (and the question) off: it stays where it is.
-  useEffect(() => {
-    if (phase !== 'open' || !isTouch()) return;
-    const still = () => {
-      if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
-    };
-    window.addEventListener('scroll', still);
-    window.visualViewport?.addEventListener('resize', still);
-    window.visualViewport?.addEventListener('scroll', still);
-    return () => {
-      window.removeEventListener('scroll', still);
-      window.visualViewport?.removeEventListener('resize', still);
-      window.visualViewport?.removeEventListener('scroll', still);
-    };
-  }, [phase]);
+  // On a phone, the keyboard coming up must not carry the page (and the question) off.
+  useKeepStill(phase === 'open');
 
   const ok = validName(value);
   const submit = (e: React.FormEvent) => {

@@ -335,18 +335,14 @@ body:has(.world-page) .toolbar {
 
   // Talking (net/chat-ui.tsx): a short log at the bottom left in outlined pixel letters over the scene, the line
   // being typed in the name prompt's gold-edged field, and speech bubbles over the speakers' names.
-  // On touch screens the joystick has the corner; the talk line sits beside it, smaller. The frame goes (the world
-  // gets the room), the links move into the corner it leaves, and where you are moves up to the top left.
+  // On touch screens the frame goes (the world gets the room), the links move into the corner it leaves, and where
+  // you are moves up to the top left. Talking is the talk button in the bottom-right corner and its ready phrases
+  // (chat-ui.tsx); speech bubbles at the size of the rest of the phone's letters.
   @media (pointer: coarse) {
-    .chat[class] {
-      left: 172px;
-      bottom: 30px;
-      gap: 10px;
-      width: min(520px, calc(100vw - 200px));
-
-      .chat-log {
-        font-size: 18px;
-      }
+    .chat-bubble[class] {
+      max-width: 280px;
+      padding: 4px 10px;
+      font-size: 17px;
     }
 
     .world-frame {
@@ -363,6 +359,71 @@ body:has(.world-page) .toolbar {
       top: 12px;
       bottom: auto;
       transform: none;
+    }
+  }
+
+  // The talk button (phones): a round pixel pad opposite the joystick, the phrases in two columns over it.
+  .chat-touch {
+    position: absolute;
+    z-index: 6;
+    right: 34px;
+    bottom: 34px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 20px;
+
+    .chat-phrases {
+      display: grid;
+      grid-template-columns: auto auto;
+      justify-items: stretch;
+      gap: 16px 18px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      animation: chat-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+      button {
+        width: 100%;
+        padding: 5px 12px;
+        border: 0;
+        background: #f4e4c1;
+        color: $ink;
+        font: inherit;
+        font-size: 16px;
+        white-space: nowrap;
+        box-shadow:
+          0 0 0 3px #2b1f4a,
+          0 0 0 6px #d9a640,
+          0 0 0 9px #2b1f4a;
+      }
+    }
+
+    .chat-talk {
+      position: relative;
+      width: 57px;
+      height: 57px;
+      padding: 0;
+      border: 0;
+      background: no-repeat center / 57px 57px;
+      image-rendering: pixelated;
+      opacity: 0.85;
+
+      &[aria-expanded='true'] {
+        opacity: 1;
+      }
+
+      // Someone said something since the phrases were last opened.
+      &[data-unread='true']::after {
+        content: '';
+        position: absolute;
+        right: 3px;
+        top: 3px;
+        width: 12px;
+        height: 12px;
+        background: #ffd77a;
+        box-shadow: 0 0 0 3px #2b1f4a;
+      }
     }
   }
 
