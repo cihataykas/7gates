@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import '../particles/particles.scss';
-import PageClient from './page-client';
-import './world.scss';
+import PageClient from '../world/page-client';
+import '../world/world.scss';
 
 const pixel = localFont({
   src: [
@@ -11,8 +11,9 @@ const pixel = localFont({
   ],
 });
 
-// The world goes by its own name: its tab, its icon (icon.png, apple-icon.png) and its card where a link to it is shared
-// (opengraph-image.png, twitter-image.png, all in this folder).
+// The world goes by its own name, at its own address (/7gates; the old /world is sent here by public/_redirects): its
+// tab, its icon (icon.png, apple-icon.png) and its card where a link to it is shared (opengraph-image.png,
+// twitter-image.png, all in this folder). Everything else of it lives in ../world.
 const TITLE = '7 Gates';
 const DESCRIPTION = 'Explore the idle gates between the realities. Cihat Aykaş 2026';
 
@@ -21,8 +22,8 @@ export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
   applicationName: TITLE,
-  alternates: { canonical: '/world' },
-  openGraph: { type: 'website', url: '/world', siteName: TITLE, title: TITLE, description: DESCRIPTION },
+  alternates: { canonical: '/7gates' },
+  openGraph: { type: 'website', url: '/7gates', siteName: TITLE, title: TITLE, description: DESCRIPTION },
   twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION },
   // Added to an iPhone's home screen, the world opens with no browser bars (Safari there has no fullscreen for pages).
   appleWebApp: { capable: true, title: TITLE, statusBarStyle: 'black-translucent' },
