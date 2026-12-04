@@ -480,7 +480,8 @@ export function toBody() {
 }
 
 // The light taking a shape: its particles rushing into place (a quick swirl of grains), then the shape's own small
-// call: the orb a pure chime, the bird a chirp, the dog a soft woof, the horse a little gallop, the robot blips.
+// call: the orb a pure chime, the bird a chirp, the dog a soft woof, the horse a little gallop, the robot blips, and
+// so on for each form (creatures.ts, in the same order).
 export function shapeshift(form: number) {
   const e = live();
   if (!e) return;
@@ -506,6 +507,42 @@ export function shapeshift(form: number) {
       break;
     case 3: // robot
       [12, 10, 14].forEach((d, i) => tone(e, { freq: pent(d), type: 'square', at: at + i * 0.07, decay: 0.06, gain: 0.018, cutoff: 2400, verb: 0.2 }));
+      break;
+    case 4: // cat: a small mew, up and down
+      tone(e, { freq: 620, type: 'triangle', at, attack: 0.03, decay: 0.16, gain: 0.04, glide: 1.35, cutoff: 1800, verb: 0.3 });
+      tone(e, { freq: 840, type: 'triangle', at: at + 0.16, decay: 0.2, gain: 0.035, glide: 0.7, cutoff: 1800, verb: 0.3 });
+      break;
+    case 5: // fox: two quick yips
+      for (let i = 0; i < 2; i++) tone(e, { freq: 900, type: 'triangle', at: at + i * 0.13, decay: 0.07, gain: 0.04, glide: 1.6, cutoff: 2600, verb: 0.3 });
+      break;
+    case 6: // rabbit: a thump of its foot, then a sniff
+      tone(e, { freq: 110, type: 'sine', at, decay: 0.1, gain: 0.08, glide: 0.6, verb: 0.15 });
+      hiss(e, { at: at + 0.14, decay: 0.05, gain: 0.025, freq: 3200, q: 3, verb: 0.2 });
+      break;
+    case 7: // dragon: a low growl with a breath of fire in it
+      tone(e, { freq: 95, type: 'sawtooth', at, attack: 0.05, decay: 0.55, gain: 0.04, glide: 0.65, cutoff: 600, verb: 0.4 });
+      hiss(e, { at: at + 0.05, attack: 0.05, decay: 0.45, gain: 0.05, freq: 900, sweep: 2.2, q: 1.2, verb: 0.4 });
+      break;
+    case 8: // whale: a long, falling song
+      tone(e, { freq: 420, type: 'sine', at, attack: 0.2, decay: 1.4, gain: 0.05, glide: 0.55, verb: 0.9 });
+      tone(e, { freq: 630, type: 'sine', at: at + 0.25, attack: 0.2, decay: 1.1, gain: 0.025, glide: 0.6, verb: 0.9 });
+      break;
+    case 9: // butterfly: a flutter of tiny bells
+      for (let i = 0; i < 6; i++) tone(e, { freq: pent(15 + (i % 3)), type: 'sine', at: at + i * 0.045, decay: 0.08, gain: 0.015, pan: i % 2 ? 0.3 : -0.3, verb: 0.6 });
+      break;
+    case 10: // deer: a soft, airy call
+      tone(e, { freq: 520, type: 'sine', at, attack: 0.04, decay: 0.35, gain: 0.04, glide: 1.25, cutoff: 1400, verb: 0.5 });
+      hiss(e, { at, attack: 0.04, decay: 0.3, gain: 0.015, freq: 1400, q: 2, verb: 0.5 });
+      break;
+    case 11: // turtle: a slow, wooden knock
+      for (let i = 0; i < 2; i++) tone(e, { freq: 240, type: 'triangle', at: at + i * 0.22, decay: 0.09, gain: 0.05, glide: 0.85, cutoff: 900, verb: 0.2 });
+      break;
+    case 12: // jellyfish: a watery bloop, rising
+      tone(e, { freq: 260, type: 'sine', at, decay: 0.3, gain: 0.05, glide: 2.2, verb: 0.7 });
+      tone(e, { freq: 390, type: 'sine', at: at + 0.12, decay: 0.25, gain: 0.025, glide: 1.8, verb: 0.7 });
+      break;
+    case 13: // paper crane: a crisp unfolding of paper
+      for (let i = 0; i < 3; i++) hiss(e, { at: at + i * 0.06, decay: 0.035, gain: 0.04, freq: 4200 - i * 600, q: 1.5, verb: 0.25 });
       break;
     default: // orb
       tone(e, { freq: pent(14), type: 'sine', at, decay: 0.9, gain: 0.04, verb: 0.7 });

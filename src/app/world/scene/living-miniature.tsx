@@ -617,8 +617,8 @@ export default function LivingMiniature() {
     if (!walker.current.goTo(nav, to, then)) becomeLight(to, then);
   };
 
-  // Light takes its next shape: orb → bird → dog → horse → robot → orb. Particles fly from the old shape into the new.
-  // Light takes its next shape (or, given `to`, that one: -1 is the orb).
+  // Light takes its next shape (or, given `to`, that one: -1 is the orb): from the orb through every form in FORMS and
+  // back to the orb. Particles fly from the old shape into the new.
   const shapeshift = (to?: number) => {
     const s = live.current;
     const g = world.current;

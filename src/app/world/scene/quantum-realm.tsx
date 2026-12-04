@@ -11,7 +11,7 @@ import { renderScale } from '../../particles/engine/render-scale';
 import { shapeOffset } from '../../particles/engine/shape-offset';
 import { controls, floatLabel, keyHint, nameTag } from './controls';
 import { useDialog } from './dialog-store';
-import { BODY_CENTER, morphPoints, ORB, orbPoints, silhouette } from './light';
+import { BODY_CENTER, burstPoints, morphPoints, ORB, orbPoints, silhouette } from './light';
 import { heroFx, poseHero, WANDERER_SCARF_SRC } from './hero-fx';
 import { glowMaterial, readAlpha, spriteMaterial } from './materials';
 import { NavGrid } from './nav';
@@ -46,6 +46,60 @@ const OBSERVE = { pointer: 150, walker: 240 }; // realm px within which the sage
 // `fly` seconds while the realm unfolds out of the gate around the light; then the light glides out of the ring
 // (from `glideAt`, for `glideFor`) and he stands up where it comes down. The sage forms once he is here.
 const ARRIVE = { fly: 2.6, from: 0.18, form: 0.55, glideAt: 1.35, glideFor: 1.15, sage: 0.45 };
+// Going home the way he came in (the moon gate's door on the island side): at the ring his body pours into its
+// light, the view dives after it into the dark, and his light breaks into motes there; the crossing waits for them.
+const DOOR = { dive: 1.5, burst: 1.05 };
+const EXIT_POINTS = 2400; // his share of the live shape while he goes (as many as the orb has)
+
+// Fills his part of the exit shape (after the sage's, which is copied as placed), relative to the sage's feet `S`:
+// his body around his feet `F` (scaled by the view's zoom since it was made), drawn into the orb at `C`
+// (`gather`, 0..1), then flung out into fading motes (`scatter`, 0..1). Screen units, y up.
+type Exit = { points: Float32Array; sage: number; sil: Float32Array; orb: Float32Array; burst: Float32Array };
+function placeExit(
+  s: { exit: Exit | null },
+  sagePts: Float32Array,
+  S: { x: number; y: number },
+  F: { x: number; y: number },
+  C: { x: number; y: number },
+  zoom: number,
+  gather: number,
+  scatter: number,
+) {
+  const e = s.exit;
+  if (!e) return;
+  const out = e.points;
+  for (let i = 0; i < e.sage; i++) {
+    out[i * 6] = sagePts[i * 6];
+    out[i * 6 + 1] = sagePts[i * 6 + 1];
+  }
+  const nSil = e.sil.length / 6;
+  for (let j = 0; j < EXIT_POINTS; j++) {
+    const a = (j % nSil) * 6;
+    const o = j * 6;
+    const q = (e.sage + j) * 6;
+    let x = F.x + e.sil[a] * zoom + (C.x + e.orb[o] - F.x - e.sil[a] * zoom) * gather;
+    let y = F.y + e.sil[a + 1] * zoom + (C.y + e.orb[o + 1] - F.y - e.sil[a + 1] * zoom) * gather;
+    let r = e.sil[a + 2] + (e.orb[o + 2] - e.sil[a + 2]) * gather;
+    let g = e.sil[a + 3] + (e.orb[o + 3] - e.sil[a + 3]) * gather;
+    let b = e.sil[a + 4] + (e.orb[o + 4] - e.sil[a + 4]) * gather;
+    let al = 1;
+    if (scatter > 0) {
+      x += (C.x + e.burst[o] - x) * scatter;
+      y += (C.y + e.burst[o + 1] - y) * scatter;
+      r += (e.burst[o + 2] - r) * scatter;
+      g += (e.burst[o + 3] - g) * scatter;
+      b += (e.burst[o + 4] - b) * scatter;
+      al += (e.burst[o + 5] - al) * scatter;
+    }
+    out[q] = x - S.x;
+    out[q + 1] = y - S.y;
+    out[q + 2] = r;
+    out[q + 3] = g;
+    out[q + 4] = b;
+    out[q + 5] = al;
+  }
+  liveShape.dirty = true;
+}
 // On foot within this many realm px, E reads the sage's book (from where he stands before him) or goes home (the
 // ring's foot).
 const INTERACT = { sage: 140, ring: 100 };
@@ -83,7 +137,7 @@ void main() {
 }
 `;
 
-type Mode = 'arrive' | 'enter' | 'condense' | 'walk' | 'leaving';
+type Mode = 'arrive' | 'enter' | 'condense' | 'walk' | 'leaving' | 'door';
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const easeOutCubic = (v: number) => 1 - Math.pow(1 - v, 3);
@@ -143,6 +197,7 @@ export default function QuantumRealm() {
       nameTag.visible = false;
       controls.interact = false;
       morphPoints({ kind: 'idle' });
+      liveShape.colors = false;
     };
   }, []);
 
@@ -165,18 +220,55 @@ export default function QuantumRealm() {
     grown: false,
     sageAt: 0,
     flash: 0,
+    // The way home: when he went into the ring (-1: not yet), when his light broke up, and the frame time.
+    doorAt: -1,
+    burst: false,
+    burstAt: 0,
+    now: 0,
+    // The particles while he goes: the sage's and his own in one live shape (the field draws one shape at a time),
+    // his walking from his body to the orb to its motes. `sil` is his body around his feet, at zoom 1.
+    exit: null as null | { points: Float32Array; sage: number; sil: Float32Array; orb: Float32Array; burst: Float32Array },
   });
+  // The ring's dark on the way home, over the whole frame.
+  const shade = useRef<THREE.Mesh>(null);
+  const dark = useMemo(
+    () => new THREE.MeshBasicMaterial({ color: '#020106', transparent: true, opacity: 0, depthTest: false, depthWrite: false }),
+    [],
+  );
+  useEffect(() => () => dark.dispose(), [dark]);
 
   const leave = () => {
     const s = live.current;
     const w = walker.current;
     if (s.mode !== 'walk') return;
     s.mode = 'leaving';
-    const out = () =>
-      w.walkRoute([{ x: RING.x, y: RING.y + 40 }], () => {
-        if (view.current) useRealm.getState().cross('moongate', realmToScreen({ x: RING.x, y: RING.y }, view.current), 'seamless');
-      });
-    if (!w.goTo(nav, RING_FOOT, out)) out();
+    // At the ring his body pours into its light (as it does going in through the moon gate).
+    const pour = () => {
+      const v = view.current;
+      if (!v || s.mode !== 'leaving') return;
+      w.path = [];
+      w.face('up');
+      // His light joins the sage's in one live shape around the sage's feet (sized for this frame; the sage keeps
+      // whichever form he has until the crossing).
+      const scale = fitScale(size);
+      const sageN = s.formed ? sage.points.length / 6 : 0;
+      const points = new Float32Array((sageN + EXIT_POINTS) * 6);
+      if (sageN) points.set(sage.points);
+      s.exit = {
+        points,
+        sage: sageN,
+        sil: silhouette(sheet, 'up', 0, scale * HERO_SCALE),
+        orb: orbPoints(scale * 0.35),
+        burst: burstPoints(scale * 0.35),
+      };
+      placeExit(s, sage.points, realmToScreen(SAGE_AT, v), realmToScreen(w.pos, v), realmToScreen(w.pos, v), 1, 0, 0);
+      morphPoints({ kind: 'points', points, pointSize: 1.6, teleport: true, jitter: 0.4, live: true });
+      liveShape.colors = true;
+      s.mode = 'door';
+      s.modeAt = s.doorAt = s.now;
+      s.burst = false;
+    };
+    if (!w.goTo(nav, RING_FOOT, pour)) pour();
   };
 
   useFrame((three, delta) => {
@@ -185,8 +277,9 @@ export default function QuantumRealm() {
     if (!v) return;
     if (s.start < 0) s.start = three.clock.elapsedTime;
     const t = three.clock.elapsedTime - s.start;
+    s.now = t;
     const dt = Math.min(delta, 0.05);
-    soundState.light = s.mode === 'arrive' || s.mode === 'enter' || s.mode === 'leaving';
+    soundState.light = s.mode === 'arrive' || s.mode === 'enter' || s.mode === 'leaving' || s.mode === 'door';
     const w = walker.current;
     const p = input.current;
     const { dialog } = useDialog.getState();
@@ -204,11 +297,22 @@ export default function QuantumRealm() {
     }
     const scale = fitScale(size);
     const fly = s.came ? easeOutCubic(clamp01(t / ARRIVE.fly)) : 1;
-    const zoom = Math.pow(ARRIVE.from, 1 - fly);
-    const m = (1 - fly) * (1 - fly) * (3 - 2 * (1 - fly));
+    // Going home, the view dives into the ring's dark (0 to 1), as it dives into the moon gate's coming in.
+    const dz = s.doorAt >= 0 ? Math.pow(clamp01((t - s.doorAt) / DOOR.dive), 2.2) : 0;
+    const zoom = Math.pow(ARRIVE.from, 1 - fly) * Math.pow((1.3 * REALM.height) / (RING.ry * 2), dz);
+    const m = Math.max((1 - fly) * (1 - fly) * (3 - 2 * (1 - fly)), dz * dz * (3 - 2 * dz));
+    const gloom = THREE.MathUtils.smoothstep(dz, 0.35, 0.92);
+    dark.opacity = gloom;
+    if (shade.current) {
+      shade.current.visible = gloom > 0.001;
+      shade.current.scale.set(size.width * 1.2, size.height * 1.2, 1);
+    }
     const [gx, gy] = realmLocal(RING.x, RING.y);
     v.scale.setScalar(scale * zoom);
-    v.position.set(-gx * scale * zoom * m, -gy * scale * zoom * m, 0);
+    // Arriving, the ring sits in the middle while the view closes in; going, the ring slides to the middle as the
+    // view dives in (it is well off center, so it must come over as fast as the zoom pushes it out).
+    const c = dz > 0 ? zoom - (1 - m) : zoom * m;
+    v.position.set(-gx * scale * c, -gy * scale * c, 0);
     field.material.uniforms.uArrive.value = s.came ? clamp01(t / (ARRIVE.fly * 0.92)) : 1;
     // What has formed so far, for the glows and the book in his hands.
     const reveal = s.came ? clamp01((t - 0.6) / 1.6) : 1;
@@ -246,6 +350,25 @@ export default function QuantumRealm() {
       s.mode = 'walk';
       s.sageAt = t + ARRIVE.sage;
     }
+    // Into the ring: his particles stream into the middle of its light; as the dark comes down they break into motes
+    // that scatter and go out with it, and then he is through.
+    if (s.mode === 'door') {
+      if (!s.burst && dz > 0.15) {
+        s.burst = true;
+        s.burstAt = t;
+        sfx.quantumBurst();
+      }
+      const k = easeInOut(clamp01((t - s.modeAt) / (DOOR.dive * 0.6)));
+      const from = { x: w.pos.x, y: w.pos.y - BODY_CENTER * HERO_SCALE * 0.5 };
+      s.orb.x = from.x + (RING.x - from.x) * k;
+      s.orb.y = from.y + (RING.y - from.y) * k;
+      const gather = easeInOut(clamp01((t - s.modeAt - ORB.gather) / 0.45));
+      const scatter = s.burst ? easeOutCubic(clamp01((t - s.burstAt) / 0.9)) : 0;
+      placeSage(sage.points, sage.shape, t, s.collapse, scale * zoom * SAGE_SCALE);
+      placeExit(s, sage.points, realmToScreen(SAGE_AT, v), realmToScreen(w.pos, v), realmToScreen(s.orb, v), zoom, gather, scatter);
+      if (dz >= 1 && s.burst && t - s.burstAt >= DOOR.burst && !crossing)
+        useRealm.getState().cross('moongate', realmToScreen({ x: RING.x, y: RING.y }, v), 'seamless');
+    }
     // Without the gate (straight in), he steps out of the ring and a few paces in.
     if (s.mode === 'arrive') {
       w.pos = { ...RING_FOOT };
@@ -254,12 +377,12 @@ export default function QuantumRealm() {
     }
 
     // The sage forms once the visitor is here: particles fly in and take his shape (and its ghosts).
-    placeSage(sage.points, sage.shape, t, s.collapse, scale * SAGE_SCALE);
-    if (!s.formed && s.mode !== 'enter' && s.mode !== 'condense' && t >= s.sageAt) {
+    if (s.mode !== 'door') placeSage(sage.points, sage.shape, t, s.collapse, scale * SAGE_SCALE);
+    if (!s.formed && s.mode !== 'enter' && s.mode !== 'condense' && s.mode !== 'door' && t >= s.sageAt) {
       s.formed = true;
       morphPoints({ kind: 'points', points: sage.points, pointSize: 1.5, jitter: 0.7, live: true });
     }
-    if (s.formed) {
+    if (s.formed || s.mode === 'door') {
       const feet = realmToScreen(SAGE_AT, v);
       shapeOffset.x = feet.x;
       shapeOffset.y = feet.y;
@@ -280,7 +403,9 @@ export default function QuantumRealm() {
     const observed = pointerNear || walkerNear || book.open || (!!dialog && dialog.speaker === 'The Sage');
     s.collapse = approach(s.collapse, observed ? 1 : 0, observed ? 0.12 : 0.35, delta);
     soundState.observed = s.collapse > 0.6;
-    if (!sage.collapsed && s.collapse > 0.82) {
+    if (s.mode === 'door') {
+      // Going: the sage keeps the form he has.
+    } else if (!sage.collapsed && s.collapse > 0.82) {
       sage.collapsed = true;
       sage.points = sagePoints(sage.shape, true);
       placeSage(sage.points, sage.shape, t, s.collapse, scale * SAGE_SCALE);
@@ -333,11 +458,11 @@ export default function QuantumRealm() {
     if (eKey && near === 'sage') setBook(true);
     else if (eKey && near === 'ring') leave();
     // The visitor's name over his head (over the light while it flies in or out).
-    const asLight = s.mode === 'enter' || s.mode === 'leaving';
+    const asLight = s.mode === 'enter' || s.mode === 'door';
     const head = asLight
       ? realmToScreen({ x: s.orb.x, y: s.orb.y - ORB.radius - 4 }, v)
       : realmToScreen({ x: w.pos.x, y: w.pos.y - WANDERER.cellH * HERO_SCALE + 2 }, v);
-    nameTag.visible = !crossing && !(s.mode === 'enter' && !s.grown);
+    nameTag.visible = !crossing && !(s.mode === 'enter' && !s.grown) && !(s.mode === 'door' && s.burst);
     nameTag.x = head.x;
     nameTag.y = head.y;
     // What the other travelers see of him.
@@ -367,7 +492,8 @@ export default function QuantumRealm() {
     field.material.uniforms.uOpen.value = 1 - s.collapse;
     field.material.uniforms.uPx.value = scale * zoom * (renderScale.value || three.viewport.dpr);
     const portalHover = field.material.uniforms.uPortalHover;
-    portalHover.value = approach(portalHover.value, onRing || s.mode === 'leaving' ? 1 : 0, 0.05, delta);
+    const toRing = onRing || s.mode === 'leaving' || s.mode === 'door';
+    portalHover.value = approach(portalHover.value, toRing ? 1 : 0, 0.05, delta);
     mats.sageGlow.uniforms.uIntensity.value = ((1 - s.collapse) * 0.35 + 0.12) * reveal;
 
     // Standing about, he looks at whatever the pointer is on.
@@ -381,7 +507,7 @@ export default function QuantumRealm() {
       lift: 0,
       scale: k,
       width: WANDERER.cellW * k,
-      visible: inRing < 0.6 && s.mode !== 'enter' && s.mode !== 'condense',
+      visible: inRing < 0.6 && s.mode !== 'enter' && s.mode !== 'condense' && s.mode !== 'door',
       walking: w.walking(),
       frame: w.frame(),
       order,
@@ -389,7 +515,7 @@ export default function QuantumRealm() {
       dt,
     });
     if (hero.current) {
-      hero.current.visible = s.mode !== 'enter' && s.mode !== 'condense';
+      hero.current.visible = s.mode !== 'enter' && s.mode !== 'condense' && s.mode !== 'door';
       const [fx, fy] = realmLocal(w.pos.x, w.pos.y);
       poseHero(mats.hero, w);
       const tall = WANDERER.cellH * k;
@@ -431,33 +557,39 @@ export default function QuantumRealm() {
   });
 
   return (
-    <group ref={view}>
-      <mesh material={mats.void} renderOrder={0} {...quad(REALM.width / 2, REALM.height / 2, REALM.width * VOID_SPAN, REALM.height * VOID_SPAN)}>
+    <>
+      <group ref={view}>
+        <mesh material={mats.void} renderOrder={0} {...quad(REALM.width / 2, REALM.height / 2, REALM.width * VOID_SPAN, REALM.height * VOID_SPAN)}>
+          <planeGeometry />
+        </mesh>
+        <primitive object={field.points} renderOrder={0.5} />
+        <mesh material={mats.sageGlow} renderOrder={3} {...quad(SAGE_AT.x, SAGE_AT.y - 60, 420, 300)}>
+          <planeGeometry />
+        </mesh>
+        <mesh ref={bookGlow} material={mats.bookGlow} renderOrder={205}>
+          <planeGeometry />
+        </mesh>
+        <mesh ref={aura} material={mats.aura} renderOrder={206}>
+          <planeGeometry />
+        </mesh>
+        <primitive object={feetFx.shadow} />
+        <primitive object={feetFx.dust} />
+        <PeersView
+          realm="quantum"
+          body={mats.hero}
+          local={realmLocal}
+          scale={HERO_SCALE}
+          order={(y) => 100 + y / 10000 + (y > SAGE_AT.y ? 150 : 0)}
+        />
+        <mesh ref={hero} material={mats.hero}>
+          <planeGeometry />
+        </mesh>
+        <Spellbook />
+      </group>
+      {/* Under the light's own particles (200), over everything else here. */}
+      <mesh ref={shade} material={dark} renderOrder={199} visible={false} frustumCulled={false}>
         <planeGeometry />
       </mesh>
-      <primitive object={field.points} renderOrder={0.5} />
-      <mesh material={mats.sageGlow} renderOrder={3} {...quad(SAGE_AT.x, SAGE_AT.y - 60, 420, 300)}>
-        <planeGeometry />
-      </mesh>
-      <mesh ref={bookGlow} material={mats.bookGlow} renderOrder={205}>
-        <planeGeometry />
-      </mesh>
-      <mesh ref={aura} material={mats.aura} renderOrder={206}>
-        <planeGeometry />
-      </mesh>
-      <primitive object={feetFx.shadow} />
-      <primitive object={feetFx.dust} />
-      <PeersView
-        realm="quantum"
-        body={mats.hero}
-        local={realmLocal}
-        scale={HERO_SCALE}
-        order={(y) => 100 + y / 10000 + (y > SAGE_AT.y ? 150 : 0)}
-      />
-      <mesh ref={hero} material={mats.hero}>
-        <planeGeometry />
-      </mesh>
-      <Spellbook />
-    </group>
+    </>
   );
 }

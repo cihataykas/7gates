@@ -37,6 +37,7 @@ const PAGE_H = 1.36; // a page is 1 unit wide (spine to fore-edge)
 const COVER = { w: 1.06, h: 1.44 };
 const BOARD = 0.04; // thickness of a board
 const EPS = 0.0042; // thickness of one leaf
+const EPS_GLSL = EPS.toFixed(4);
 const CHUNK = 34; // leaves that swing open with the front board (the book opens in the middle)
 const RIFFLE = 18; // old leaves that riffle past before the written ones
 const POST = 32; // leaves under the written ones (the rest of the book)
@@ -57,6 +58,8 @@ const FILLERS = 4; // distinct textures shared by the riffling leaves
 // Open, the leaves are bound into the spine: within GUTTER_W of it they curve down into the gutter, at the spine
 // itself to (1 - GUTTER_D) of their height, and darken there.
 const GUTTER_W = 0.13;
+const SPINE_SEGMENTS = 18;
+const SPINE_BULGE = 0.07; // how far the spine's curve stands out from the boards' edges while shut
 const GUTTER_D = 0.8;
 // Shared by every part that bends into the gutter: how far it does (0 shut, 1 lying open) and the pivot's world
 // matrix, so the parts that are not the pivot's own children bend in its space too.
@@ -243,15 +246,25 @@ void main() {
   gl_FragColor = vec4(texture2D(map, vUv).rgb * color * vShade, 1.0);
 }
 `;
-// The page blocks: bent into the gutter in the pivot's space, like the leaves lying on them.
+// The page blocks: bent into the gutter in the pivot's space, like the leaves lying on them. On their edges each
+// leaf is one line of the edge texture, counted up from the bottom of the block (uLayers: 1 when the texture's u
+// runs through the block's thickness, 2 when its v does), so the lines stay put as leaves come and go and the block
+// grows or shrinks, instead of the whole pattern stretching with it.
 const blockVertex = /* glsl */ `
 uniform mat4 uPivot;
 uniform mat4 uPivotInv;
+uniform float uLayers;
 varying vec2 vUv;
 varying float vShade;
 ${gutterGlsl}
 void main() {
   vUv = uv;
+  if (uLayers > 0.5) {
+    float thick = length(modelMatrix[2].xyz) / length(uPivot[2].xyz);
+    float leaf = (position.z + 0.5) * thick / ${EPS_GLSL} / 64.0;
+    if (uLayers < 1.5) vUv.x = leaf;
+    else vUv.y = leaf;
+  }
   vec4 p = uPivotInv * modelMatrix * vec4(position, 1.0);
   float g = gutter(abs(p.x));
   p.z *= 1.0 - GUTTER_D * g;
@@ -260,11 +273,11 @@ void main() {
 }
 `;
 // Pushed back a little in depth, so the leaf lying on a block never fights it.
-const block = (map: THREE.Texture, color = '#ffffff') =>
+const block = (map: THREE.Texture, color = '#ffffff', layers = 0) =>
   new THREE.ShaderMaterial({
     vertexShader: blockVertex,
     fragmentShader: basicFragment,
-    uniforms: { map: { value: map }, color: { value: new THREE.Color(color) }, ...gutterUniforms },
+    uniforms: { map: { value: map }, color: { value: new THREE.Color(color) }, uLayers: { value: layers }, ...gutterUniforms },
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 2,
@@ -348,8 +361,10 @@ export default function Spellbook() {
     };
     const edge = basic(t.edge, '#d8c8c0');
     const edgeDark = basic(t.edge, '#a89890');
-    const fore = block(t.pages);
-    const across = block(t.pagesAcross, '#e8dcc8');
+    // Their lines repeat through the blocks' thickness, one per leaf.
+    t.pages.wrapS = t.pagesAcross.wrapT = THREE.RepeatWrapping;
+    const fore = block(t.pages, '#ffffff', 1);
+    const across = block(t.pagesAcross, '#e8dcc8', 2);
     const paper = block(t.paper);
     const spineSide = block(t.edge, '#8a7a70');
     // Back board: inside (+z) the ebru, outside (-z) the back leather.
@@ -361,8 +376,9 @@ export default function Spellbook() {
     const right = box([fore, spineSide, across, across, paper, paper], 96);
     // Leaves already turned, on top of the left half (its fore-edge is at -x).
     const left = box([spineSide, fore, across, across, paper, paper], 96);
-    // The spine: half a cylinder along the back, bands across it.
-    const spineGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true, Math.PI, Math.PI);
+    // The spine: a strip of leather along the back, bands across it, from the back board's outer edge round to the
+    // front board's (bent to fit every frame, so it stays wrapped round the pages while the book falls open).
+    const spineGeo = new THREE.PlaneGeometry(1, 1, SPINE_SEGMENTS, 1);
     const spine = new THREE.Mesh(spineGeo, basic(t.spine, '#ffffff', THREE.DoubleSide));
     spine.frustumCulled = false;
     const materials = [edge, edgeDark, fore, across, paper, spineSide, backBoard.material, frontBoard.material, spine.material]
@@ -648,7 +664,11 @@ export default function Spellbook() {
     });
     const chunkH = CHUNK * EPS;
     const top = closedTop + chunkH + BOARD; // top of the front board while shut
-    const hinge = (top - BOARD) / 2; // the front half turns about this height, so it lands mirrored on the left
+    // The front half turns about the top of the right one, where its leaves are bound, so the two halves stay joined
+    // at the spine as it rises; past upright it settles down about the middle height, so it lands mirrored on the
+    // left beside the right half.
+    const landing = (top - BOARD) / 2;
+    const hinge = closedTop + (landing - closedTop) * THREE.MathUtils.smoothstep(ce, 0.5, 1);
     // The leaves fall into the gutter as the front half lands.
     gutterUniforms.uGutter.value = THREE.MathUtils.smoothstep(ce, 0.85, 1);
 
@@ -670,10 +690,29 @@ export default function Spellbook() {
     fixed.left.scale.set(0.98, PAGE_H * 0.985, Math.max(lh - 0.0008, 0.0001));
     fixed.left.position.set(-0.493, 0, CHUNK * EPS + Math.max(lh - 0.0008, 0.0001) / 2);
 
-    const spineR = (top + BOARD) / 2;
-    fixed.spine.visible = ce < 0.35;
-    fixed.spine.scale.set(0.07, COVER.h, spineR);
-    fixed.spine.position.set(-0.01, 0, (top - BOARD) / 2);
+    // The spine runs from the back board's outer edge to the front board's, wherever that has swung to, standing out
+    // from both (a cubic curve, its handles along each board), and lies flat under the gutter once open.
+    const a = -Math.PI * ce;
+    const ax = -0.01;
+    const az = -BOARD;
+    const fx = -0.01;
+    const fz = top - hinge;
+    const bx = fx * Math.cos(a) + fz * Math.sin(a);
+    const bz = hinge - fx * Math.sin(a) + fz * Math.cos(a);
+    const d = (SPINE_BULGE / 0.75) * Math.min(1, Math.hypot(bx - ax, bz - az) / (top + BOARD));
+    const h1 = { x: ax - d, z: az };
+    const h2 = { x: bx - Math.cos(a) * d, z: bz + Math.sin(a) * d };
+    const spinePos = fixed.spine.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i <= SPINE_SEGMENTS; i++) {
+      const u = i / SPINE_SEGMENTS;
+      const v = 1 - u;
+      const x = v * v * v * ax + 3 * v * v * u * h1.x + 3 * v * u * u * h2.x + u * u * u * bx;
+      const z = v * v * v * az + 3 * v * v * u * h1.z + 3 * v * u * u * h2.z + u * u * u * bz;
+      spinePos.setXYZ(i, x, COVER.h / 2, z);
+      spinePos.setXYZ(i + SPINE_SEGMENTS + 1, x, -COVER.h / 2, z);
+    }
+    spinePos.needsUpdate = true;
+    fixed.spine.visible = ce < 0.98;
 
     // Where each leaf is along its turn.
     leaves.forEach((s, j) => {
