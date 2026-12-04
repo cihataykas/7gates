@@ -346,15 +346,21 @@ export function glowMaterial(color: THREE.ColorRepresentation, rays: number) {
 
 export type AlphaMap = { width: number; height: number; data: Uint8ClampedArray };
 
-// CPU copy of a sprite's alpha, for pixel-accurate hover and click tests.
+// CPU copy of a sprite's alpha, for pixel-accurate hover and click tests. Reading an image back is slow (it is most
+// of the scene's first heavy moment), so each image is read once, however many sprites and pieces share it.
+const alphaCache = new WeakMap<object, AlphaMap>();
 export function readAlpha(texture: THREE.Texture): AlphaMap {
   const image = texture.image as CanvasImageSource & { width: number; height: number };
+  const known = alphaCache.get(image);
+  if (known) return known;
   const canvas = document.createElement('canvas');
   canvas.width = image.width;
   canvas.height = image.height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(image, 0, 0);
-  return { width: image.width, height: image.height, data: ctx.getImageData(0, 0, image.width, image.height).data };
+  const alpha = { width: image.width, height: image.height, data: ctx.getImageData(0, 0, image.width, image.height).data };
+  alphaCache.set(image, alpha);
+  return alpha;
 }
 
 // A small gold arrow that bobs over the wanderer, inviting a click (drawn in sprite space, pixelated by the pass).

@@ -10,12 +10,16 @@ import { WANDERER } from '../scene/sprites.generated';
 import { Walker } from '../scene/walker';
 import { peers, sample } from './connection';
 import { peerTags } from './presence';
-import type { NetRealm } from './protocol';
+import type { NetDir, NetMode, NetRealm } from './protocol';
 
 // The other travelers in this realm, drawn in it: each a wanderer of their own (the same sprite sheet, walking as
 // the network moves them, a shadow under their feet), sitting where they sit, or a small lavender light while they
-// fly. They come and go in a puff of light, fading in and out. Each realm mounts one inside the group its own wanderer is drawn in, and says how its
-// art coordinates map there.
+// fly. They come and go in a puff of light, fading in and out. Each realm mounts one inside the group its own wanderer
+// is drawn in, and says how its art coordinates map there.
+// A realm can also show those in others (`elsewhere`): the sky world shows everyone on its islands, small, standing
+// where they stand on the land. Someone diving into an island stays one traveler throughout: the light shrinks into
+// the island and walks on there. While they are between places (away: crossing over) they are held where they were
+// last seen for a moment, so a crossing never blinks.
 
 type Props = {
   realm: NetRealm;
@@ -28,7 +32,12 @@ type Props = {
   scale?: number;
   // Draw order for something standing at art y.
   order: (y: number) => number;
+  // Where someone in another realm shows in this one (art coordinates here, and how much smaller), if they do.
+  elsewhere?: (realm: NetRealm, x: number, y: number) => { x: number; y: number; k: number } | null;
 };
+
+// Where a traveler is drawn here: art coordinates, scale (1: as in this realm), and how.
+type Spot = { x: number; y: number; k: number; m: NetMode; d: NetDir; f: number };
 
 type Traveler = {
   walker: Walker;
@@ -42,6 +51,10 @@ type Traveler = {
   // The puff of light they come and go in (1 at its brightest).
   flash: number;
   leaving: boolean;
+  // Where they were last drawn, their scale as it eases toward the spot's, and since when they have been away.
+  spot: Spot | null;
+  k: number;
+  awayAt: number;
 };
 
 // Another traveler's light: a bright cream core in a lavender ring (the pixel pass steps it), pulsing a little.
@@ -61,10 +74,12 @@ void main() {
 const FADE_IN = 0.35;
 const FLASH = 0.5; // s the arrival and leaving puff lasts
 const FADE_OUT = 0.3;
+const HOLD = 4; // s someone away (crossing over) is still shown where they were last seen
+const EASE_K = 0.35; // s: the scale eases (a light shrinking into an island, or growing out of it)
 // Sized like the visitor's own light (light.ts) and the halo around it.
 const ORB = { halo: 230, core: LIGHT.radius * 2, radius: LIGHT.radius };
 
-export default function PeersView({ realm, body, sit, local, scale = 1, order }: Props) {
+export default function PeersView({ realm, body, sit, local, scale = 1, order, elsewhere }: Props) {
   const root = useMemo(() => new THREE.Group(), []);
   const plane = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
   const glow = useMemo(() => {
@@ -118,6 +133,9 @@ export default function PeersView({ realm, body, sit, local, scale = 1, order }:
       fade: 0,
       flash: 1,
       leaving: false,
+      spot: null,
+      k: 1,
+      awayAt: -1,
     };
   };
 
@@ -138,42 +156,63 @@ export default function PeersView({ realm, body, sit, local, scale = 1, order }:
     const here = new Set<string>();
     peers.forEach((p, id) => {
       const s = sample(p, t);
-      if (!s || s.r !== realm || s.m === 'away') return;
-      here.add(id);
+      if (!s) return;
       let tr = travelers.get(id);
-      if (!tr) travelers.set(id, (tr = make(s.x, s.y)));
+      let spot: Spot | null = null;
+      if (s.m === 'away') {
+        // Between places: held where they were last seen, for a moment.
+        if (tr?.spot && !tr.leaving) {
+          if (tr.awayAt < 0) tr.awayAt = t;
+          if (t - tr.awayAt < HOLD) spot = tr.spot;
+        }
+      } else {
+        if (tr) tr.awayAt = -1;
+        if (s.r === realm) spot = { x: s.x, y: s.y, k: 1, m: s.m, d: s.d, f: s.f };
+        else {
+          const e = elsewhere?.(s.r, s.x, s.y);
+          if (e) spot = { x: e.x, y: e.y, k: e.k, m: s.m, d: s.d, f: s.f };
+        }
+      }
+      if (!spot) return;
+      here.add(id);
+      if (!tr) {
+        travelers.set(id, (tr = make(spot.x, spot.y)));
+        tr.k = spot.k;
+      }
+      tr.spot = spot;
       tr.fade = Math.min(1, tr.fade + delta / FADE_IN);
       tr.leaving = false;
+      tr.k += (spot.k - tr.k) * Math.min(1, delta / EASE_K);
+      const k = scale * tr.k;
 
-      const lit = s.m === 'light';
-      const sitting = s.m === 'sit' && !!tr.sit;
-      if (lit) tr.walker.pos = { x: s.x, y: s.y };
-      else tr.walker.drive({ x: s.x, y: s.y }, s.d);
-      const [x, y] = local(s.x, s.y);
+      const lit = spot.m === 'light';
+      const sitting = spot.m === 'sit' && !!tr.sit;
+      if (lit) tr.walker.pos = { x: spot.x, y: spot.y };
+      else tr.walker.drive({ x: spot.x, y: spot.y }, spot.d);
+      const [x, y] = local(spot.x, spot.y);
 
       tr.body.visible = !lit && !sitting;
       if (tr.body.visible) {
         poseHero(tr.mat, tr.walker);
-        const tall = WANDERER.cellH * scale;
-        tr.body.scale.set(WANDERER.cellW * scale, tall, 1);
-        tr.body.position.set(x, y + 2 + tall / 2, 0);
-        tr.body.renderOrder = order(s.y);
+        const tall = WANDERER.cellH * k;
+        tr.body.scale.set(WANDERER.cellW * k, tall, 1);
+        tr.body.position.set(x, y + 2 * tr.k + tall / 2, 0);
+        tr.body.renderOrder = order(spot.y);
       }
       if (tr.sit && sit) {
         tr.sit.visible = sitting;
-        tr.sit.scale.set(sit.w, sit.h, 1);
-        tr.sit.position.set(x, y + sit.h / 2 - 4, 0);
-        tr.sit.renderOrder = order(s.y);
+        tr.sit.scale.set(sit.w * tr.k, sit.h * tr.k, 1);
+        tr.sit.position.set(x, y + ((sit.h / 2 - 4) * tr.k), 0);
+        tr.sit.renderOrder = order(spot.y);
       }
       tr.shadow.visible = !lit;
       if (!lit) {
-        tr.shadow.position.set(x, y + scale, 0);
-        tr.shadow.scale.set(WANDERER.cellW * scale * 0.5, 11 * scale, 1);
-        tr.shadow.renderOrder = order(s.y) - 0.000005;
+        tr.shadow.position.set(x, y + k, 0);
+        tr.shadow.renderOrder = order(spot.y) - 0.000005;
       }
       tr.core.visible = lit;
       // The halo: around the light, or (a puff) around a wanderer just come.
-      const c = lit ? [x, y] : [x, y + (WANDERER.cellH * scale) / 2];
+      const c = lit ? [x, y] : [x, y + (WANDERER.cellH * k) / 2];
       tr.halo.position.set(c[0], c[1], 0);
       tr.core.position.set(x, y, 0);
       tr.halo.renderOrder = 203;
@@ -181,15 +220,19 @@ export default function PeersView({ realm, body, sit, local, scale = 1, order }:
 
       // Their name, over the head or the light.
       if (shown) {
-        const headY = lit ? s.y - ORB.radius - 4 : sitting && sit ? s.y - sit.h + 6 : s.y - WANDERER.cellH * scale + 2;
-        const [hx, hy] = local(s.x, headY);
+        const headY = lit
+          ? spot.y - ORB.radius * tr.k - 4
+          : sitting && sit
+            ? spot.y - (sit.h - 6) * tr.k
+            : spot.y - WANDERER.cellH * k + 2 * tr.k;
+        const [hx, hy] = local(spot.x, headY);
         v.set(hx, hy, 0);
         root.localToWorld(v).project(camera);
         const tag = peerTags.get(id);
-        const x = (v.x * size.width) / 2;
-        const y = (v.y * size.height) / 2;
-        if (tag) Object.assign(tag, { x, y, at: performance.now() });
-        else peerTags.set(id, { x, y, at: performance.now(), lift: 0 });
+        const tx = (v.x * size.width) / 2;
+        const ty = (v.y * size.height) / 2;
+        if (tag) Object.assign(tag, { x: tx, y: ty, at: performance.now() });
+        else peerTags.set(id, { x: tx, y: ty, at: performance.now(), lift: 0 });
       }
     });
 
@@ -207,13 +250,14 @@ export default function PeersView({ realm, body, sit, local, scale = 1, order }:
       tr.mat.uniforms.uOpacity.value = Math.max(0, tr.fade);
       const lit = tr.core.visible;
       const puff = Math.sin(Math.PI * Math.min(1, (1 - tr.flash) * 1.2)) * (tr.flash > 0 ? 1 : 0);
-      const r = (lit ? ORB.halo * Math.max(0, tr.fade) : 0) * (0.95 + Math.sin(t * 13 + id.charCodeAt(0)) * 0.05) + puff * ORB.halo * 1.3;
+      const r =
+        ((lit ? ORB.halo * Math.max(0, tr.fade) : 0) * (0.95 + Math.sin(t * 13 + id.charCodeAt(0)) * 0.05) + puff * ORB.halo * 1.3) * tr.k;
       tr.halo.visible = r > 1;
       tr.halo.scale.set(r, r, 1);
-      const k = Math.max(0, tr.fade);
-      tr.core.scale.set(ORB.core * k, ORB.core * k, 1);
-      tr.shadow.scale.x = WANDERER.cellW * scale * 0.5 * k;
-      tr.shadow.scale.y = 11 * scale * k;
+      const f = Math.max(0, tr.fade);
+      tr.core.scale.set(ORB.core * f * tr.k, ORB.core * f * tr.k, 1);
+      tr.shadow.scale.x = WANDERER.cellW * scale * 0.5 * f * tr.k;
+      tr.shadow.scale.y = 11 * scale * f * tr.k;
     });
   });
 

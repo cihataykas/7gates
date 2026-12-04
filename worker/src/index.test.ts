@@ -92,6 +92,48 @@ describe('world presence worker', () => {
     c.ws.close();
   });
 
+  it('shows the islands from the sky world, as one move when someone dives in', async () => {
+    const sky = await connect('Gökay');
+    const diver = await connect('Deniz');
+    const islander = await connect('Ada');
+    const ids = await Promise.all([sky, diver, islander].map(async (x) => ((await x.next('welcome')) as { id: string }).id));
+
+    say(sky, at('world'));
+    await sky.next('peers');
+    // Someone already on an island is seen from the sky; the islander does not see the sky.
+    say(islander, at('fountain', 30, 40));
+    expect(await sky.next('join')).toMatchObject({ peer: { id: ids[2], s: { r: 'fountain' } } });
+    expect(await islander.next('peers')).toMatchObject({ peers: [] });
+
+    say(diver, at('world', 500, 500));
+    expect(await sky.next('join')).toMatchObject({ peer: { id: ids[1] } });
+    const seen = (await diver.next('peers')) as { peers: { id: string }[] };
+    expect(seen.peers.map((p) => p.id).sort()).toEqual([ids[0], ids[2]].sort());
+
+    // Diving in: the sky sees a move (no going and coming), the island sees them come, they now see only the island.
+    say(diver, at('fountain', 60, 70));
+    expect(await sky.next('state')).toMatchObject({ id: ids[1], s: { r: 'fountain', x: 60 } });
+    expect(await islander.next('join')).toMatchObject({ peer: { id: ids[1] } });
+    expect(await diver.next('peers')).toMatchObject({ peers: [{ id: ids[2] }] });
+    await settle();
+    expect(sky.inbox.some((m) => m.t === 'gone' || m.t === 'join')).toBe(false);
+
+    // Moving about on the island is seen from the sky too.
+    say(islander, at('fountain', 35, 45));
+    expect(await sky.next('state')).toMatchObject({ id: ids[2], s: { x: 35 } });
+    expect(await diver.next('state')).toMatchObject({ id: ids[2] });
+
+    // Back out: the island sees them go, the sky sees one more move.
+    say(diver, at('world', 520, 520));
+    expect(await islander.next('gone')).toMatchObject({ id: ids[1] });
+    expect(await sky.next('state')).toMatchObject({ id: ids[1], s: { r: 'world' } });
+
+    islander.ws.close();
+    expect(await sky.next('gone')).toMatchObject({ id: ids[2] });
+    sky.ws.close();
+    diver.ws.close();
+  });
+
   it('lets a reconnect take over without a ghost', async () => {
     const key = newKey();
     const a = await connect('Selin', key);

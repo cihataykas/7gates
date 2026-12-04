@@ -12,6 +12,7 @@ import PixelPipeline from './scene/pixel-pipeline';
 import QuantumRealm from './scene/quantum-realm';
 import { isIsland, useRealm } from './scene/realm-store';
 import { LANDS } from './scene/realms.generated';
+import WarmUp from './scene/warm-up';
 
 // The realm you are in is mounted only while you are there; its art is fetched early so a crossing never waits.
 function Realms() {
@@ -36,6 +37,7 @@ export default function WorldScene() {
       <Realms />
       <Crossing />
       <PixelPipeline />
+      <WarmUp />
     </ParticleScene>
   );
 }

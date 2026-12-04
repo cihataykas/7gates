@@ -2,8 +2,9 @@
 // it imports nothing. JSON, short keys where a message goes out many times a second.
 //
 // Everyone joins the one room (the shared world, up to ROOM_CAP people) and from then on tells it where they are, in
-// the art coordinates of the realm they are in, only when that changes. The room passes it on to those in the same
-// realm, and tells everyone how many are in each realm. What they say is heard in their realm only.
+// the art coordinates of the realm they are in, only when that changes. The room passes it on to those who can see that
+// realm (`sees`: their own, and from the sky world every island too, drawn small on it), and tells everyone how many
+// are in each realm. What they say is heard in their realm only.
 
 export const PROTOCOL = 1;
 export const ROOM_CAP = 200;
@@ -14,6 +15,12 @@ export const SAY_GAP_MS = 900; // the least time between two lines from one visi
 
 export const REALM_IDS = ['world', 'quantum', 'fountain', 'terrace', 'pier', 'meadow', 'glade', 'court', 'shrine', 'moongate'] as const;
 export type NetRealm = (typeof REALM_IDS)[number];
+// The islands floating in the sky world: what happens on them can be seen from it.
+export const ISLAND_IDS = ['fountain', 'terrace', 'pier', 'meadow', 'glade', 'court', 'shrine', 'moongate'] as const;
+
+// Whether someone in `viewer` sees those in `realm`: their own realm, and from the sky world, every island in it.
+export const sees = (viewer: NetRealm, realm: NetRealm) =>
+  viewer === realm || (viewer === 'world' && (ISLAND_IDS as readonly NetRealm[]).includes(realm));
 
 export type NetDir = 'down' | 'up' | 'left' | 'right';
 export const DIRS: readonly NetDir[] = ['down', 'up', 'left', 'right'];

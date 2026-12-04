@@ -20,7 +20,7 @@ export type Status = 'off' | 'connecting' | 'online' | 'offline';
 // A peer's states as they arrived (t: seconds, the page's clock), for drawing them a little in the past.
 export type Track = { id: string; name: string; states: { t: number; s: NetState }[] };
 
-// The peers in the visitor's realm, by id. Changed in place; the store below says when someone comes or goes.
+// The peers the visitor can see (their realm, and from the sky world the islands too), by id. Changed in place; the store below says when someone comes or goes.
 export const peers = new Map<string, Track>();
 
 type NetStore = {
@@ -60,8 +60,8 @@ function receive(m: ServerMessage) {
       peers.delete(m.peer.id);
       track(m.peer);
       refreshList();
-      // Someone has come: a soft high note.
-      if (m.peer.s.m !== 'away') pluck(14, 0.022);
+      // Someone has come (here, not just onto an island seen from the sky): a soft high note.
+      if (m.peer.s.m !== 'away' && m.peer.s.r === presence.realm) pluck(14, 0.022);
       return;
     case 'state': {
       const p = peers.get(m.id);
@@ -75,12 +75,14 @@ function receive(m: ServerMessage) {
       while (p.states.length > 2 && now - p.states[1].t > KEEP) p.states.shift();
       return;
     }
-    case 'gone':
-      if (peers.delete(m.id)) {
-        refreshList();
-        pluck(9, 0.016);
-      }
+    case 'gone': {
+      const p = peers.get(m.id);
+      if (!p) return;
+      peers.delete(m.id);
+      refreshList();
+      if (p.states[p.states.length - 1]?.s.r === presence.realm) pluck(9, 0.016);
       return;
+    }
     case 'counts':
       useNet.setState({ counts: m.counts });
       return;
@@ -129,7 +131,6 @@ export function connect(name: string) {
   let frame = 0;
   let sent: NetState | null = null;
   let sentAt = 0;
-  let pingAt = 0;
 
   const open = () => {
     if (closed) return;
@@ -144,7 +145,6 @@ export function connect(name: string) {
     socket.onopen = () => {
       retry = 0;
       sent = null;
-      pingAt = clock();
     };
     socket.onmessage = (e) => {
       if (typeof e.data !== 'string' || e.data === 'pong') return;
@@ -192,20 +192,22 @@ export function connect(name: string) {
     frame = requestAnimationFrame(tick);
     const t = clock();
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    if (t - pingAt > PING_EVERY) {
-      ws.send('ping');
-      pingAt = t;
-    }
     if (t - sentAt < 1 / STATE_HZ) return;
     const s = now();
     if (!sent || !same(s, sent)) send(s);
   };
 
-  // A hidden tab stops drawing (and so stops telling): say "away" first, and where they are on coming back.
+  // A hidden tab stops drawing (and so stops telling): the others keep seeing them where they last were, for as long
+  // as the line is open. Coming back, where they are is told again at once.
   const visibility = () => {
-    if (document.visibilityState === 'hidden') send({ ...now(), m: 'away' });
-    else sent = null;
+    if (document.visibilityState === 'visible') sent = null;
   };
+
+  // The ping runs on a timer, not the frame loop, so the line stays open while the tab is hidden (browsers slow
+  // hidden tabs' timers to about once a minute, still well inside what keeps a socket alive).
+  const ping = window.setInterval(() => {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send('ping');
+  }, PING_EVERY * 1000);
 
   speak = (text) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
@@ -220,6 +222,7 @@ export function connect(name: string) {
     closed = true;
     speak = null;
     cancelAnimationFrame(frame);
+    clearInterval(ping);
     clearTimeout(retryTimer);
     document.removeEventListener('visibilitychange', visibility);
     ws?.close(1000, 'bye');

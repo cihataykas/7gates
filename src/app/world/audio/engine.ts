@@ -80,6 +80,13 @@ function impulse(ctx: AudioContext, seconds: number) {
   return buf;
 }
 
+// Builds the sound engine ahead of time, while nothing is happening yet (before the name prompt shows): making it is
+// heavy (the hall's impulse, the convolver taking it in), and done on the first key or click it stalls that key. Made
+// without a gesture the context waits, suspended, and the first gesture only has to resume it.
+export function prepareAudio() {
+  if (!engine) unlock();
+}
+
 // Opens the context (from a user gesture). Safe to call often.
 export function unlock() {
   if (typeof window === 'undefined') return null;

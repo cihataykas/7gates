@@ -5,6 +5,7 @@ import {
   PROTOCOL,
   readState,
   SAY_GAP_MS,
+  sees,
   ROOM_CAP,
   STATE_HZ,
   type NetRealm,
@@ -14,8 +15,8 @@ import {
 } from '../../src/app/world/net/protocol';
 
 // The world's presence server. A visitor opens one WebSocket at /v1/world and joins the room: the one shared world
-// (a Durable Object), up to ROOM_CAP people. The room passes each visitor's state on to the others in the same
-// realm, passes on what they say to that realm, and keeps everyone's headcounts. Nothing is stored: who is where lives on the sockets themselves
+// (a Durable Object), up to ROOM_CAP people. The room passes each visitor's state on to the others who can see their
+// realm (`sees`: the same realm, and from the sky world every island), passes on what they say to that realm, and keeps everyone's headcounts. Nothing is stored: who is where lives on the sockets themselves
 // (hibernation attachments), and is gone when they close.
 // Based on zengarden-pvp (beatthemaster/pvp-worker): origins, hibernation, the rate window, unique names.
 
@@ -124,16 +125,23 @@ export class WorldRoom extends DurableObject<Env> {
     m.s = s;
     ws.serializeAttachment(m);
     if (before && before.r === s.r) {
-      this.broadcast(s.r, { t: 'state', id: m.id, s }, ws);
+      this.broadcastSeen(s.r, { t: 'state', id: m.id, s }, ws);
       return;
     }
-    // Into a realm (the first state is an arrival too): the old realm sees them go, the new one sees them come, and
-    // they meet everyone already there.
-    if (before) this.broadcast(before.r, { t: 'gone', id: m.id }, ws);
-    const peer: Peer = { id: m.id, name: m.name, s };
-    this.broadcast(s.r, { t: 'join', peer }, ws);
-    const peers = this.members()
-      .filter(([other, o]) => other !== ws && o.s?.r === s.r)
+    // Into a realm (the first state is an arrival too). Each of the others: if they saw the old realm and see the new
+    // one too (from the sky, someone diving into an island), it is just a move; otherwise they see them go, or come.
+    // And they meet everyone they can see from here.
+    const state: ServerMessage = { t: 'state', id: m.id, s };
+    const join: ServerMessage = { t: 'join', peer: { id: m.id, name: m.name, s } };
+    const gone: ServerMessage = { t: 'gone', id: m.id };
+    for (const [other, o] of this.members()) {
+      if (other === ws || !o.s) continue;
+      const saw = !!before && sees(o.s.r, before.r);
+      const see = sees(o.s.r, s.r);
+      if (saw || see) this.send(other, saw && see ? state : see ? join : gone);
+    }
+    const peers: Peer[] = this.members()
+      .filter(([other, o]) => other !== ws && !!o.s && sees(s.r, o.s.r))
       .map(([, o]) => ({ id: o.id, name: o.name, s: o.s! }));
     this.send(ws, { t: 'peers', peers });
     this.broadcast(null, { t: 'counts', counts: this.counts() });
@@ -165,7 +173,7 @@ export class WorldRoom extends DurableObject<Env> {
     this.letGo(ws);
   }
 
-  // A socket leaves: those in its realm see the visitor go (unless a newer socket of theirs is still here).
+  // A socket leaves: those who could see its realm see the visitor go (unless a newer socket of theirs is still here).
   private letGo(ws: WebSocket) {
     const m = ws.deserializeAttachment() as Member | null;
     if (!m || m.dead) return;
@@ -177,7 +185,7 @@ export class WorldRoom extends DurableObject<Env> {
     }
     if (!m.s) return;
     if (this.members().some(([other, o]) => other !== ws && o.id === m.id)) return;
-    this.broadcast(m.s.r, { t: 'gone', id: m.id }, ws);
+    this.broadcastSeen(m.s.r, { t: 'gone', id: m.id }, ws);
     this.broadcast(null, { t: 'counts', counts: this.counts() }, ws);
   }
 
@@ -203,6 +211,19 @@ export class WorldRoom extends DurableObject<Env> {
     const text = JSON.stringify(message);
     for (const [ws, m] of this.members()) {
       if (ws === except || (realm && m.s?.r !== realm)) continue;
+      try {
+        ws.send(text);
+      } catch {
+        // Closing; its close handler tidies up.
+      }
+    }
+  }
+
+  // To everyone who can see a realm (see `sees`), but one.
+  private broadcastSeen(realm: NetRealm, message: ServerMessage, except?: WebSocket) {
+    const text = JSON.stringify(message);
+    for (const [ws, m] of this.members()) {
+      if (ws === except || !m.s || !sees(m.s.r, realm)) continue;
       try {
         ws.send(text);
       } catch {

@@ -15,13 +15,14 @@ import DriftingClouds, { CLOUD_DRIFT, SEA_TOP, SKY_CLEAR_SRC } from './sky-cloud
 import { chunkMaterial, glowMaterial, markerMaterial, readAlpha, spriteMaterial, type AlphaMap } from './materials';
 import { NavGrid } from './nav';
 import { OCCLUDERS, PLATFORM_KINDS, SPRITES, STEPS, WANDERER, type SpriteDef } from './sprites.generated';
-import { fitScale, realmLocal } from './realm-common';
+import { fitScale, HERO_SCALE, realmLocal } from './realm-common';
 import { heroFx, poseHero, WANDERER_SCARF_SRC } from './hero-fx';
 import { renderScale } from '../../particles/engine/render-scale';
 import { REALMS } from './content';
 import { markDrawn, useRealm, type RealmId } from './realm-store';
 import PeersView from '../net/peers-view';
 import { setPresence } from '../net/presence';
+import type { NetRealm } from '../net/protocol';
 import { LANDS } from './realms.generated';
 import { Walker } from './walker';
 import * as sfx from '../audio/sfx';
@@ -261,6 +262,22 @@ function dive(gate: Gate, size: { width: number; height: number }, scale: number
   };
 }
 
+// Someone on an island, as seen from the sky: their place on the island's land (realm art coordinates) put onto the
+// floating island it is (world coordinates), and how much smaller they are here. The land is the island drawn large
+// (and mirrored with it), lined up the same way the dive lines them up, so a light diving in lands where it shows.
+function islandInWorld(realm: NetRealm, x: number, y: number) {
+  const gate = GATES.find((g) => g.realm === realm);
+  if (!gate) return null;
+  const pl = PLATFORMS[gate.platform];
+  const kind = PLATFORM_KINDS[pl.kind];
+  const land = LANDS[REALMS[gate.realm].land];
+  return {
+    x: pl.x + ((x - land.x) / land.w) * kind.w,
+    y: pl.y + ((y - land.y) / land.h) * kind.h,
+    k: (HERO_SCALE * kind.w) / land.w,
+  };
+}
+
 export default function LivingMiniature() {
   const urls = useMemo(
     () => [
@@ -461,8 +478,9 @@ export default function LivingMiniature() {
     genesis: false,
     gen: 0,
   });
-  // How far the opening has condensed the sky's small clouds (read by them every frame).
-  const cloudReveal = useMemo(() => ({ value: 1 }), []);
+  // How far the opening has condensed the sky's small clouds (read by them every frame). Hidden until this realm's
+  // frame first says otherwise: the clouds draw before it, and would flash in over the dark opening for a frame.
+  const cloudReveal = useMemo(() => ({ value: 0 }), []);
 
   useEffect(() => {
     const p = pointer.current;
@@ -1426,6 +1444,7 @@ export default function LivingMiniature() {
           sit={{ material: mats.sit, w: WANDERER.sit.w, h: WANDERER.sit.h }}
           local={local}
           order={(y) => SORTED_BASE + y / 10000}
+          elsewhere={islandInWorld}
         />
         <mesh ref={wanderer} material={mats.wanderer}>
           <planeGeometry />

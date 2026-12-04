@@ -1,8 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { prepareAudio } from './audio/engine';
 import { beginGenesis, genesis } from './scene/genesis';
 import { cleanName, NAME_MAX, usePlayer, validName } from './scene/player';
+import { sceneWarm } from './scene/warm-up';
+
+const PROMPT_AFTER = 500; // ms after the page at the earliest
+const PROMPT_LATEST = 8000; // ms: shown by then even if the scene is not warm (or never mounts)
 
 // Before the world begins: in the dark, the visitor is asked their name (offered again from last time). Continuing
 // lets the light appear for the opening. The name rides over their wanderer from then on.
@@ -15,11 +20,24 @@ export default function NamePrompt() {
 
   useEffect(() => {
     setValue(stored);
-    // Shown while the opening waits for it (a beat after the page, out of the dark).
-    const timer = window.setTimeout(() => {
+    // Shown while the opening waits for it, out of the dark: a beat after the page, and once the scene has done its
+    // heavy first work (warm-up.tsx), so typing never stutters. Shown anyway if the scene never gets there.
+    // The sound engine is built just before (the first key would otherwise stall on it).
+    const start = performance.now();
+    let audio = false;
+    const timer = window.setInterval(() => {
+      const waited = performance.now() - start;
+      if (waited < PROMPT_AFTER) return;
+      if (!sceneWarm.value && waited < PROMPT_LATEST) return;
+      if (!audio) {
+        audio = true;
+        prepareAudio();
+        return;
+      }
+      window.clearInterval(timer);
       if (genesis.mode === 'name') setPhase('open');
-    }, 500);
-    return () => window.clearTimeout(timer);
+    }, 50);
+    return () => window.clearInterval(timer);
     // Only once, with whatever name was stored.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
