@@ -14,6 +14,8 @@ export type Engine = {
   buses: Record<Bus, GainNode>;
   reverb: ConvolverNode;
   verbIn: GainNode;
+  // The room the reverb sounds like: how long before it answers, how bright, how much of it.
+  room: { pre: DelayNode; damp: BiquadFilterNode; wet: GainNode };
   noise: AudioBuffer;
 };
 
@@ -27,7 +29,23 @@ export const sound = {
 // What the scenes tell the sound each frame: whether the wanderer is light, whether the sage is observed, and what
 // the ground under his feet is.
 // `pull`: how hard an island is drawing the light in (0..1).
-export const soundState = { light: false, observed: false, pull: 0, surface: 'grass' as 'grass' | 'stone' | 'wood' | 'carpet' | 'void' };
+export const soundState = {
+  light: false,
+  observed: false,
+  pull: 0,
+  surface: 'grass' as 'grass' | 'stone' | 'wood' | 'carpet' | 'void' | 'snow' | 'sand',
+  // In a gate's world: the room he is in and where he stands there (realm px), for sounds that come from a place.
+  room: '',
+  hero: null as { x: number; y: number } | null,
+};
+
+// How a place answers: `wet` how much reverb, `damp` how bright it stays (Hz), `pre` how far the walls are (s).
+export type Acoustics = { wet: number; damp: number; pre: number };
+export function setRoom(e: Engine, a: Acoustics, seconds = 1.2) {
+  glideTo(e.room.wet.gain, a.wet, e, seconds);
+  glideTo(e.room.damp.frequency, a.damp, e, seconds);
+  glideTo(e.room.pre.delayTime, a.pre, e, seconds);
+}
 
 export function getEngine() {
   return engine;
@@ -121,7 +139,12 @@ export function unlock() {
   const verbIn = ctx.createGain();
   const verbOut = ctx.createGain();
   verbOut.gain.value = 0.55;
-  verbIn.connect(reverb).connect(verbOut).connect(master);
+  const pre = ctx.createDelay(0.3);
+  pre.delayTime.value = 0.02;
+  const damp = ctx.createBiquadFilter();
+  damp.type = 'lowpass';
+  damp.frequency.value = 9000;
+  verbIn.connect(pre).connect(reverb).connect(damp).connect(verbOut).connect(master);
 
   const buses = {} as Record<Bus, GainNode>;
   (['amb', 'music', 'sfx'] as Bus[]).forEach((b) => {
@@ -135,7 +158,7 @@ export function unlock() {
   const nd = noise.getChannelData(0);
   for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
 
-  engine = { ctx, master, tone, buses, reverb, verbIn, noise };
+  engine = { ctx, master, tone, buses, reverb, verbIn, noise, room: { pre, damp, wet: verbOut } };
   listeners.forEach((fn) => fn());
   return engine;
 }

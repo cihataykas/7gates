@@ -1,9 +1,15 @@
 import type { Metadata } from 'next';
-import { Inter_Tight } from 'next/font/google';
+import localFont from 'next/font/local';
 import PageClient from './page-client';
 import './particles.scss';
 
-const display = Inter_Tight({ subsets: ['latin', 'latin-ext'], weight: ['400', '500', '600'] });
+const display = localFont({
+  src: [
+    { path: '../fonts/InterTight-400.woff2', weight: '400' },
+    { path: '../fonts/InterTight-500.woff2', weight: '500' },
+    { path: '../fonts/InterTight-600.woff2', weight: '600' },
+  ],
+});
 
 export const metadata: Metadata = {
   title: 'Cihat Aykaş — AI Product Engineer',

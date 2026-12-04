@@ -150,12 +150,12 @@ export function spotAt(p: Point) {
 // Every floating island is a door: hovering one names it, and the light that comes near is drawn into it. `platform`
 // indexes PLATFORMS.
 export const GATES: { realm: IslandRealmId; platform: number; title: string; sub: string }[] = [
-  { realm: 'fountain', platform: 4, title: 'The Fountain', sub: 'Works' },
-  { realm: 'terrace', platform: 0, title: 'The Terraces', sub: 'Craft' },
-  { realm: 'pier', platform: 3, title: 'The Pier', sub: 'Lab' },
-  { realm: 'meadow', platform: 1, title: 'The Meadow', sub: 'Yet to be told' },
-  { realm: 'court', platform: 2, title: 'The Lantern Court', sub: 'Yet to be told' },
+  { realm: 'fountain', platform: 4, title: 'The Sea Gate', sub: 'Works' },
+  { realm: 'terrace', platform: 0, title: 'The Ember Gate', sub: 'Craft' },
+  { realm: 'pier', platform: 3, title: 'The Storm Gate', sub: 'Lab' },
+  { realm: 'meadow', platform: 1, title: 'The Rail Gate', sub: 'A train through the country' },
+  { realm: 'court', platform: 2, title: 'The City Gate', sub: 'A street and a café' },
   { realm: 'moongate', platform: 5, title: 'The Moon Gate', sub: 'Someone waits inside' },
-  { realm: 'shrine', platform: 6, title: 'The Shrine', sub: 'Yet to be told' },
-  { realm: 'glade', platform: 7, title: 'The Glade', sub: 'Yet to be told' },
+  { realm: 'shrine', platform: 6, title: 'The Snow Gate', sub: 'Snow on the high peaks' },
+  { realm: 'glade', platform: 7, title: 'The Forest Gate', sub: 'Tall trees, and watchers' },
 ];

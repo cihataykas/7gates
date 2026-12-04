@@ -44,10 +44,11 @@ void main() {
 }
 `;
 const dustFragment = /* glsl */ `
+uniform vec4 uColor;
 varying float vLife;
 void main() {
   if (vLife <= 0.0) discard;
-  gl_FragColor = vec4(0.92, 0.84, 0.68, min(0.85, vLife * 1.2));
+  gl_FragColor = vec4(uColor.rgb, min(uColor.a, vLife * 1.2));
 }
 `;
 
@@ -74,7 +75,8 @@ export function shadowMaterial(opacity = 0) {
 
 export type HeroFx = ReturnType<typeof heroFx>;
 
-export function heroFx() {
+// `color`: what the motes are (dust off the ground by default; his breath in the cold is white).
+export function heroFx(color: [number, number, number, number] = [0.92, 0.84, 0.68, 0.85]) {
   const shadowMat = shadowMaterial();
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMat);
   shadow.frustumCulled = false;
@@ -86,7 +88,7 @@ export function heroFx() {
   const dustMat = new THREE.ShaderMaterial({
     vertexShader: dustVertex,
     fragmentShader: dustFragment,
-    uniforms: { uPx: { value: 1 } },
+    uniforms: { uPx: { value: 1 }, uColor: { value: new THREE.Vector4(...color) } },
     transparent: true,
     depthTest: false,
     depthWrite: false,

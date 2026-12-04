@@ -1,14 +1,31 @@
 import type { Metadata } from 'next';
-import { Pixelify_Sans } from 'next/font/google';
+import localFont from 'next/font/local';
 import '../particles/particles.scss';
 import PageClient from './page-client';
 import './world.scss';
 
-const pixel = Pixelify_Sans({ subsets: ['latin', 'latin-ext'], weight: ['500', '600'] });
+const pixel = localFont({
+  src: [
+    { path: '../fonts/PixelifySans-500.woff2', weight: '500' },
+    { path: '../fonts/PixelifySans-600.woff2', weight: '600' },
+  ],
+});
+
+// The world goes by its own name: its tab, its icon (icon.png, apple-icon.png) and its card where a link to it is shared
+// (opengraph-image.png, twitter-image.png, all in this folder).
+const TITLE = '7 Gates';
+const DESCRIPTION = 'Explore the idle gates between the realities. Cihat Aykaş 2026';
 
 export const metadata: Metadata = {
-  title: 'Cihat Aykaş — AI Product Engineer',
-  description: 'AI products, built end to end.',
+  metadataBase: new URL('https://cihataykas.com'),
+  title: TITLE,
+  description: DESCRIPTION,
+  applicationName: TITLE,
+  alternates: { canonical: '/world' },
+  openGraph: { type: 'website', url: '/world', siteName: TITLE, title: TITLE, description: DESCRIPTION },
+  twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION },
+  // Added to an iPhone's home screen, the world opens with no browser bars (Safari there has no fullscreen for pages).
+  appleWebApp: { capable: true, title: TITLE, statusBarStyle: 'black-translucent' },
 };
 
 export default function Page() {

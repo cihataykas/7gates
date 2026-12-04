@@ -10,13 +10,17 @@ export type MediaSource = {
   dispose: () => void;
 };
 
-// For a live shape: particle i (i < used) follows point floor(i * n / used), offset by its own jitter.
-export type LiveTargets = { points: Float32Array; used: number; jitter: Float32Array };
+// For a live shape: particle i (i < used) is aimed at point map[i], offset by its own jitter.
+export type LiveTargets = { points: Float32Array; used: number; jitter: Float32Array; map: Int32Array };
 
 export type BuiltTargets = {
   pos: Float32Array;
   col: Float32Array;
   pointSize: number;
+  // Size of a live shape's free particles (see MorphRequest), else the same as pointSize.
+  freeSize: number;
+  // The swirl the particles leave for this shape with.
+  swirl: number;
   crystallize: boolean;
   media: MediaSource | null;
   live: LiveTargets | null;
@@ -223,26 +227,44 @@ export async function buildTargets(
 
   if (request.kind === 'points' && request.live) {
     // In point order rather than shuffled, so particle draw order follows the points (front parts last).
+    // Following particles are marked w = 2; a free part's (w = 1) spring like any shape's.
     const pts = request.points;
     const n = pts.length / 6;
     const shape = n ? Math.floor(count * SHAPE_SHARE) : 0;
+    const free = request.free && request.free.from < n ? request.free : null;
+    const nHeld = free ? free.from : n;
+    const held = !free ? shape : nHeld ? Math.round(shape * (1 - free.share)) : 0;
     const spread = request.jitter ?? 0.6;
     const jitter = new Float32Array(shape * 2);
+    const map = new Int32Array(shape);
     for (let i = 0; i < shape; i++) {
-      const j = Math.floor((i * n) / shape) * 6;
+      const follows = i < held;
+      const point = follows ? Math.floor((i * nHeld) / held) : nHeld + ((i - held) % (n - nHeld));
+      map[i] = point;
+      const j = point * 6;
       const o = i * 4;
-      jitter[i * 2] = (Math.random() - 0.5) * spread;
-      jitter[i * 2 + 1] = (Math.random() - 0.5) * spread;
+      const s = follows ? spread : free!.jitter;
+      jitter[i * 2] = (Math.random() - 0.5) * s;
+      jitter[i * 2 + 1] = (Math.random() - 0.5) * s;
       pos[o] = pts[j] + jitter[i * 2];
       pos[o + 1] = pts[j + 1] + jitter[i * 2 + 1];
-      pos[o + 3] = 1;
+      pos[o + 3] = follows ? 2 : 1;
       col[o] = pts[j + 2];
       col[o + 1] = pts[j + 3];
       col[o + 2] = pts[j + 4];
       col[o + 3] = pts[j + 5];
     }
     for (let i = shape; i < count; i++) ambient(pos, col, i, vp, palette);
-    return { pos, col, pointSize: request.pointSize, crystallize: false, media: null, live: { points: pts, used: shape, jitter } };
+    return {
+      pos,
+      col,
+      pointSize: request.pointSize,
+      freeSize: free ? free.pointSize : request.pointSize,
+      swirl: free ? free.swirl : 0.1,
+      crystallize: false,
+      media: null,
+      live: { points: pts, used: shape, jitter, map },
+    };
   }
 
   if (request.kind === 'points') {
@@ -283,5 +305,5 @@ export async function buildTargets(
   }
 
   for (let k = used; k < count; k++) ambient(pos, col, order[k], vp, palette);
-  return { pos, col, pointSize, crystallize, media, live };
+  return { pos, col, pointSize, freeSize: pointSize, swirl: 1, crystallize, media, live };
 }

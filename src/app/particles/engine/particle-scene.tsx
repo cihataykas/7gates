@@ -45,8 +45,13 @@ export default function ParticleScene({ look = DARK_LOOK, particleOrder = 0, chi
           look={look}
           renderOrder={particleOrder}
         />
-        {process.env.NODE_ENV === 'development' && <Perf position="bottom-left" minimal />}
+        {process.env.NODE_ENV === 'development' && <DevPerf />}
       </Canvas>
     </div>
   );
+}
+
+// The frame-time meter, in development only and only when asked for (?perf in the address).
+function DevPerf() {
+  return new URLSearchParams(window.location.search).has('perf') ? <Perf position="bottom-left" minimal /> : null;
 }

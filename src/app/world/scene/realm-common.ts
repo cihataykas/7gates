@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type * as THREE from 'three';
-import { controls } from './controls';
+import { controls, stick } from './controls';
 import { useDialog } from './dialog-store';
 import { REALM } from './realms.generated';
 import type { Point } from './world-map';
@@ -48,7 +48,7 @@ export type RealmInput = {
   // E: the light form's next shape.
   shift: boolean;
   escape: boolean;
-  // Keyboard direction this frame (-1..1 per axis).
+  // Keyboard (or joystick) direction this frame (-1..1 per axis; the joystick's partial tilt walks slower).
   dir: () => Point;
 };
 
@@ -66,7 +66,7 @@ export function useRealmInput(enabled: () => boolean = () => true) {
     shift: false,
     escape: false,
     dir() {
-      const d = { x: 0, y: 0 };
+      const d = { x: stick.x, y: stick.y };
       this.keys.forEach((k) => {
         d.x += MOVE[k]?.x ?? 0;
         d.y += MOVE[k]?.y ?? 0;
@@ -80,7 +80,7 @@ export function useRealmInput(enabled: () => boolean = () => true) {
   useEffect(() => {
     const p = ref.current;
     controls.leave = false;
-    const onUi = (e: Event) => e.target instanceof Element && !!e.target.closest('a, button, .dialog-box, .exhibit-card');
+    const onUi = (e: Event) => e.target instanceof Element && !!e.target.closest('a, button, .dialog-box, .exhibit-card, .touch-ui');
     const move = (e: PointerEvent) => {
       p.x = e.clientX - window.innerWidth / 2;
       p.y = window.innerHeight / 2 - e.clientY;

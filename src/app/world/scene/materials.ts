@@ -84,6 +84,13 @@ uniform float uWindTravel;
 uniform float uWindTime;
 uniform float uGrass;
 uniform vec3 uPose;
+// How the place he stands in lights him (the wanderer only): a tint over him, a light from below (rgb, strength), a
+// white flash (lightning), a shiver (cold, in texels) and a heat shimmer (texels).
+uniform vec3 uTint;
+uniform vec4 uUnder;
+uniform float uFlashC;
+uniform float uShiver;
+uniform float uHaze;
 uniform vec3 uRise;
 varying vec2 vUv;
 varying float vFade;
@@ -174,6 +181,10 @@ void main() {
     // breathing lifts the chest, shoulders and head.
     float body = uPose.x * smoothstep(0.06, 0.42, v) + uPose.z * smoothstep(0.42, 0.62, v);
     float lean = uPose.y * clamp((v - 0.03) / 0.9, 0.0, 1.0);
+    // Shivering: the upper body a pixel this way and that, fast. Heat: rows wavering sideways, as through hot air.
+    float tw = floor(uWindTime * 18.0);
+    lean += uShiver * smoothstep(0.3, 0.6, v) * (step(0.5, fract(tw * 0.5)) * 2.0 - 1.0);
+    lean += floor(sin(v * 38.0 + uWindTime * 9.0) * uHaze + 0.5);
     uv = clamp(uv - floor(vec2(lean, body) + 0.5) * uTexel, lo, hi);
     vec4 here = texture2D(uMask, uv);
     if (here.g > 0.0) {
@@ -245,7 +256,13 @@ void main() {
     c.a *= lit * mix(1.0, condensed, step(0.5, cl));
     c.rgb = mix(c.rgb, vec3(1.0, 0.88, 0.64), smoothstep(0.09, 0.0, front) * lit * step(uRise.x, 0.999) * 0.7);
   }
-  c.rgb *= uBright;
+  c.rgb *= uBright * uTint;
+  if (uUnder.w > 0.0) {
+    // Light from below: strongest at his feet, gone by his chest.
+    float hv = clamp((uv.y - uUvOffset.y) / uUvScale.y, 0.0, 1.0);
+    c.rgb += uUnder.rgb * uUnder.w * pow(1.0 - hv, 2.2) * (0.5 + 0.5 * dot(c.rgb, vec3(0.33)));
+  }
+  c.rgb = mix(c.rgb, vec3(0.86, 0.9, 1.0), uFlashC * 0.75);
   c.rgb = mix(c.rgb, vec3(1.0, 0.93, 0.74), vFlash * 0.55);
   gl_FragColor = vec4(c.rgb, c.a * uOpacity * vFade);
 }
@@ -284,6 +301,11 @@ export function spriteMaterial(map: THREE.Texture, effect: Effect = 'none', amp 
       uDrift: { value: 0 },
       uGrass: { value: 0 },
       uPose: { value: new THREE.Vector3() },
+      uTint: { value: new THREE.Vector3(1, 1, 1) },
+      uUnder: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uFlashC: { value: 0 },
+      uShiver: { value: 0 },
+      uHaze: { value: 0 },
       // sunlit: how far the opening has lit the sky and condensed its clouds (see genesis.tsx); whole by default.
       uRise: { value: new THREE.Vector3(1, 1, 0) },
       ...windUniforms,

@@ -13,7 +13,25 @@ export const NAME_MAX = 16;
 export const SAY_MAX = 120; // characters in one line of chat
 export const SAY_GAP_MS = 900; // the least time between two lines from one visitor
 
-export const REALM_IDS = ['world', 'quantum', 'fountain', 'terrace', 'pier', 'meadow', 'glade', 'court', 'shrine', 'moongate'] as const;
+export const REALM_IDS = [
+  'world',
+  'quantum',
+  'fountain',
+  'terrace',
+  'pier',
+  'meadow',
+  'glade',
+  'court',
+  'shrine',
+  'moongate',
+  'storm',
+  'summit',
+  'underworld',
+  'city',
+  'forest',
+  'beach',
+  'train',
+] as const;
 export type NetRealm = (typeof REALM_IDS)[number];
 // The islands floating in the sky world: what happens on them can be seen from it.
 export const ISLAND_IDS = ['fountain', 'terrace', 'pier', 'meadow', 'glade', 'court', 'shrine', 'moongate'] as const;

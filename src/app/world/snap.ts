@@ -31,7 +31,8 @@ function rings(shadow: string): { color: string; spread: number; dy: number }[] 
 }
 
 // Draws an element and everything in it, as laid out on the page, into ctx (origin: `origin`, CSS px).
-function draw(el: Element, ctx: CanvasRenderingContext2D, origin: DOMRect, alpha: number) {
+// `caret`: a focused field shows its caret after its words.
+function draw(el: Element, ctx: CanvasRenderingContext2D, origin: DOMRect, alpha: number, caret = false) {
   const style = getComputedStyle(el);
   if (style.visibility === 'hidden' || style.display === 'none') return;
   const a = alpha * parseFloat(style.opacity || '1');
@@ -55,6 +56,14 @@ function draw(el: Element, ctx: CanvasRenderingContext2D, origin: DOMRect, alpha
   const spacing = (s: CSSStyleDeclaration) => {
     (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = s.letterSpacing === 'normal' ? '0px' : s.letterSpacing;
   };
+  if (el instanceof HTMLCanvasElement) {
+    // Already pixel art (the rotate screen): drawn as it is, its pixels kept hard.
+    const smooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(el, x, y, r.width, r.height);
+    ctx.imageSmoothingEnabled = smooth;
+    return;
+  }
   if (el instanceof HTMLInputElement) {
     // Its words, or its placeholder (faint) while empty, where the field puts them.
     const hint = getComputedStyle(el, '::placeholder');
@@ -64,15 +73,26 @@ function draw(el: Element, ctx: CanvasRenderingContext2D, origin: DOMRect, alpha
     spacing(style);
     ctx.fillStyle = el.value ? style.color : hint.color || style.color;
     ctx.textBaseline = 'middle';
+    let end: number;
     if (style.textAlign === 'center') {
       ctx.textAlign = 'center';
       ctx.fillText(text, x + r.width / 2, y + r.height / 2);
       ctx.textAlign = 'start';
-    } else ctx.fillText(text, x + parseFloat(style.paddingLeft || '0'), y + r.height / 2);
+      end = x + r.width / 2 + (el.value ? ctx.measureText(el.value).width / 2 : 0);
+    } else {
+      ctx.fillText(text, x + parseFloat(style.paddingLeft || '0'), y + r.height / 2);
+      end = x + parseFloat(style.paddingLeft || '0') + (el.value ? ctx.measureText(el.value).width : 0);
+    }
+    if (caret && document.activeElement === el) {
+      const size = parseFloat(style.fontSize || '16');
+      ctx.globalAlpha = a;
+      ctx.fillStyle = style.color;
+      ctx.fillRect(Math.round(end + 2), Math.round(y + r.height / 2 - size * 0.6), Math.max(2, Math.round(size / 8)), Math.round(size * 1.2));
+    }
     return;
   }
   for (const node of Array.from(el.childNodes)) {
-    if (node.nodeType === Node.ELEMENT_NODE) draw(node as Element, ctx, origin, a);
+    if (node.nodeType === Node.ELEMENT_NODE) draw(node as Element, ctx, origin, a, caret);
     else if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
       const range = document.createRange();
       range.selectNodeContents(node);
@@ -87,37 +107,52 @@ function draw(el: Element, ctx: CanvasRenderingContext2D, origin: DOMRect, alpha
   }
 }
 
-export function disintegrate(el: HTMLElement, pixel: number, host: HTMLElement = document.body): Promise<void> {
+// The element drawn at one canvas pixel per art pixel (each the average of its block of page pixels), placed on the
+// page's art-pixel grid: `left`, `top` (CSS px, multiples of p) are where its first pixel goes.
+function artOf(el: HTMLElement, p: number, caret = false) {
   const box = el.getBoundingClientRect();
   const pad = 16; // the pixel frames reach outside the element's own box
-  const area = new DOMRect(box.left - pad, box.top - pad, box.width + pad * 2, box.height + pad * 2);
-  const w = Math.ceil(area.width);
-  const h = Math.ceil(area.height);
+  const left = Math.floor((box.left - pad) / p) * p;
+  const top = Math.floor((box.top - pad) / p) * p;
+  const cols = Math.ceil((box.right + pad - left) / p);
+  const rows = Math.ceil((box.bottom + pad - top) / p);
   const source = document.createElement('canvas');
-  source.width = w;
-  source.height = h;
-  const sctx = source.getContext('2d', { willReadFrequently: true });
-  if (!sctx || !w || !h) return Promise.resolve();
-  draw(el, sctx, area, 1);
-  const data = sctx.getImageData(0, 0, w, h).data;
+  source.width = cols * p;
+  source.height = rows * p;
+  const sctx = source.getContext('2d');
+  const art = document.createElement('canvas');
+  art.width = cols;
+  art.height = rows;
+  const actx = art.getContext('2d', { willReadFrequently: true });
+  if (!sctx || !actx || !cols || !rows) return null;
+  draw(el, sctx, new DOMRect(left, top, cols * p, rows * p), 1, caret);
+  actx.imageSmoothingEnabled = true;
+  actx.imageSmoothingQuality = 'high';
+  actx.drawImage(source, 0, 0, cols, rows);
+  return { art, actx, left, top, cols, rows };
+}
 
-  // One grain per art pixel that has something in it.
+// The element as art pixels: one grain per art pixel that has something in it, at rest.
+function grainsOf(el: HTMLElement, p: number): Grain[] {
+  const a = artOf(el, p);
+  if (!a) return [];
+  const data = a.actx.getImageData(0, 0, a.cols, a.rows).data;
   const grains: Grain[] = [];
-  const p = Math.max(1, Math.round(pixel));
-  for (let gy = 0; gy < h; gy += p) {
-    for (let gx = 0; gx < w; gx += p) {
-      const i = (Math.min(h - 1, gy + (p >> 1)) * w + Math.min(w - 1, gx + (p >> 1))) * 4;
+  for (let gy = 0; gy < a.rows; gy++) {
+    for (let gx = 0; gx < a.cols; gx++) {
+      const i = (gy * a.cols + gx) * 4;
       if (data[i + 3] < 24) continue;
-      const along = gx / w;
+      const along = gx / a.cols;
+      // Stored unpremultiplied by the canvas: the color as it is, its coverage as alpha.
       grains.push({
-        x: area.left + gx,
-        y: area.top + gy,
+        x: a.left + gx * p,
+        y: a.top + gy * p,
         r: data[i],
         g: data[i + 1],
         b: data[i + 2],
         a: data[i + 3] / 255,
         // Lets go as the front passes, unevenly, and a little earlier near the top (the wind takes it from there).
-        at: along * SWEEP + Math.random() * RAGGED - (1 - gy / h) * 0.08,
+        at: along * SWEEP + Math.random() * RAGGED - (1 - gy / a.rows) * 0.08,
         vx: 18 + Math.random() * 55,
         vy: -(14 + Math.random() * 46),
         life: LIFE[0] + Math.random() * (LIFE[1] - LIFE[0]),
@@ -125,9 +160,11 @@ export function disintegrate(el: HTMLElement, pixel: number, host: HTMLElement =
       });
     }
   }
+  return grains;
+}
 
-  // The dust is drawn one canvas pixel per art pixel and scaled up, written straight into its pixels: thousands of
-  // grains a frame for next to nothing, each snapped to the art-pixel grid as the world's pixels are.
+// A canvas over the page, one canvas pixel per art pixel, scaled up.
+function pixelCanvas(p: number, host: HTMLElement) {
   const canvas = document.createElement('canvas');
   const cw = Math.ceil(window.innerWidth / p);
   const ch = Math.ceil(window.innerHeight / p);
@@ -151,6 +188,43 @@ export function disintegrate(el: HTMLElement, pixel: number, host: HTMLElement =
   const little = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
   const pack = (r: number, g: number, b: number, a: number) =>
     little ? ((a << 24) | (b << 16) | (g << 8) | r) >>> 0 : ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
+
+  return { canvas, ctx, image, pixels, pack, cw, ch };
+}
+
+// Shows an element as art pixels, the very pixels its dust will start from, so it never changes look as it goes:
+// the element itself stays on the page to type into and click (the caller makes it invisible), and this redraws it
+// every frame (its words, its caret blinking, its coming in) until stopped.
+export function pixelView(el: HTMLElement, pixel: number, host: HTMLElement = document.body) {
+  const p = Math.max(1, Math.round(pixel));
+  let c = pixelCanvas(p, host);
+  let raf = 0;
+  const start = performance.now();
+  const frame = () => {
+    if (c.cw !== Math.ceil(window.innerWidth / p) || c.ch !== Math.ceil(window.innerHeight / p)) {
+      c.canvas.remove();
+      c = pixelCanvas(p, host);
+    }
+    const blink = Math.floor((performance.now() - start) / 530) % 2 === 0;
+    const a = artOf(el, p, blink);
+    c.ctx.clearRect(0, 0, c.cw, c.ch);
+    if (a) c.ctx.drawImage(a.art, a.left / p, a.top / p);
+    raf = requestAnimationFrame(frame);
+  };
+  frame();
+  return () => {
+    cancelAnimationFrame(raf);
+    c.canvas.remove();
+  };
+}
+
+export function disintegrate(el: HTMLElement, pixel: number, host: HTMLElement = document.body): Promise<void> {
+  const p = Math.max(1, Math.round(pixel));
+  const grains = grainsOf(el, p);
+
+  // The dust is drawn one canvas pixel per art pixel and scaled up, written straight into its pixels: thousands of
+  // grains a frame for next to nothing, each snapped to the art-pixel grid as the world's pixels are.
+  const { canvas, ctx, image, pixels, pack, cw, ch } = pixelCanvas(p, host);
 
   const end = Math.max(...grains.map((g) => g.at + g.life), 0) + 0.05;
   const start = performance.now();

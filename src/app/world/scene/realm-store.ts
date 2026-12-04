@@ -4,7 +4,11 @@ import { create } from 'zustand';
 // them. Plain ids, so a later multiplayer layer can share "who is where" as is.
 export const ISLAND_REALMS = ['fountain', 'terrace', 'pier', 'meadow', 'glade', 'court', 'shrine', 'moongate'] as const;
 export type IslandRealmId = (typeof ISLAND_REALMS)[number];
-export type RealmId = 'world' | 'quantum' | IslandRealmId;
+// Behind the islands' gates (besides the moon gate's quantum plane): see worlds/.
+export const GATE_WORLDS = ['storm', 'summit', 'underworld', 'city', 'forest', 'beach', 'train'] as const;
+export type GateWorldId = (typeof GATE_WORLDS)[number];
+export type RealmId = 'world' | 'quantum' | IslandRealmId | GateWorldId;
+export const isGateWorld = (r: RealmId): r is GateWorldId => (GATE_WORLDS as readonly RealmId[]).includes(r);
 export const isIsland = (r: RealmId): r is IslandRealmId => (ISLAND_REALMS as readonly RealmId[]).includes(r);
 
 // A crossing. 'seamless' (the usual one): the realm being left has already zoomed until it lines up with the next,
@@ -16,7 +20,7 @@ export type Crossing = {
   phase: 'out' | 'in';
   at: number; // performance.now() seconds when the phase started
   from: { x: number; y: number };
-  tone: 'light' | 'void' | 'seamless';
+  tone: 'light' | 'void' | 'seamless' | 'black';
   heading?: { x: number; y: number };
 };
 

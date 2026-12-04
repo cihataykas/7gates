@@ -97,7 +97,10 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
   const content = REALMS[id];
   const land = LANDS[content.land];
   const door = content.door;
-  const urls = useMemo(() => [land.src, SKY_CLEAR_SRC, SPRITES.clouds_front.src, WANDERER.src, WANDERER_SCARF_SRC], [land.src]);
+  const urls = useMemo(
+    () => [land.src, SKY_CLEAR_SRC, SPRITES.clouds_front.src, WANDERER.src, WANDERER_SCARF_SRC, ...(door?.gate ? [door.gate.src] : [])],
+    [land.src, door],
+  );
   const textures = useTexture(urls);
   const size = useThree((s) => s.size);
   const nav = useMemo(
@@ -108,7 +111,7 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
   const input = useRealmInput(bookOpen);
 
   const { mats, geo, sheet } = useMemo(() => {
-    const [landTex, skyTex, cloudTex, heroTex, scarfTex] = textures;
+    const [landTex, skyTex, cloudTex, heroTex, scarfTex, gateTex] = textures;
     for (const t of [skyTex, cloudTex]) {
       t.wrapS = THREE.MirroredRepeatWrapping;
       t.needsUpdate = true;
@@ -131,6 +134,7 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
         ground,
         hero,
         aura: glowMaterial('#ffd36b', 0),
+        gate: gateTex ? spriteMaterial(gateTex) : null,
         glows: content.exhibits.map(() => glowMaterial('#ffcf6b', 0)),
         // The pier's exhibits are its lanterns; the other lands get a tiled pedestal for each.
         pedestals: id === 'pier' ? [] : content.exhibits.map(() => pedestalMaterial()),
@@ -156,7 +160,7 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
 
   useEffect(
     () => () => {
-      for (const m of Object.values(mats)) (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose());
+      for (const m of Object.values(mats)) (Array.isArray(m) ? m : [m]).forEach((x) => x?.dispose());
       geo.dispose();
     },
     [mats, geo],
@@ -286,14 +290,14 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
     if (!s.seeded) {
       s.seeded = true;
       if (crossing?.tone === 'seamless') s.from = { ...crossing.from };
-      if (door && useRealm.getState().previous === 'quantum') {
+      if (door && useRealm.getState().previous === door.to) {
         // Back out of the door: the view starts in its dark and pulls back while he steps out onto the grass.
         s.mode = 'walk';
         s.doorZoom = 1;
         s.backAt = t + 0.1;
         s.doorCalm = true;
         w.pos = { x: door.foot.x, y: door.foot.y - 4 };
-        w.walkRoute([{ x: door.foot.x, y: door.foot.y + 90 }], () => w.face('down'));
+        w.walkRoute([door.out ?? { x: door.foot.x, y: door.foot.y + 90 }], () => w.face('down'));
         morphPoints({ kind: 'idle' });
       } else if (s.from) {
         const o = screenToRealm(s.from.x, s.from.y, v);
@@ -478,14 +482,15 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
     // The door draws him in; close enough, it has him: his body pours into its dark and the view dives after it.
     let pullK = 0;
     if (door && s.mode === 'walk' && s.backAt < 0) {
+      const reach = door.reach ?? DOOR.reach;
       const dx = door.foot.x - w.pos.x;
       const dy = door.foot.y - w.pos.y;
       const d = Math.hypot(dx, dy) || 1;
-      if (s.doorCalm && d > DOOR.reach * 0.55) s.doorCalm = false;
-      if (!s.doorCalm && d < DOOR.reach) {
-        pullK = Math.pow(1 - d / DOOR.reach, 2);
+      if (s.doorCalm && d > reach * 0.55) s.doorCalm = false;
+      if (!s.doorCalm && d < reach) {
+        pullK = Math.pow(1 - d / reach, 2);
         if (!dialog && !book.open) {
-          const step = Math.min(d, DOOR.pull * pullK * (1 - d / DOOR.reach) * dt);
+          const step = Math.min(d, DOOR.pull * pullK * (1 - d / reach) * dt);
           w.pos = nav.slide(w.pos, (dx / d) * step, (dy / d) * step);
         }
         if (d < DOOR.commit && !crossing) {
@@ -523,7 +528,7 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
       shapeOffset.x = c.x;
       shapeOffset.y = c.y;
       if (s.doorZoom >= 1 && s.burst && t - s.burstAt >= DOOR.burst && !crossing)
-        useRealm.getState().cross('quantum', { x: 0, y: 0 }, 'seamless');
+        useRealm.getState().cross(door.to, { x: 0, y: 0 }, 'seamless');
     }
     if (vortex) {
       const u = vortex.material.uniforms;
@@ -773,7 +778,18 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
             <planeGeometry />
           </mesh>
         ))}
-        {vortex && <primitive object={vortex.points} renderOrder={5.5} />}
+        {/* A gate stands on the land among the walkers (he can pass in front of it); its pull swirls in its opening. */}
+        {door?.gate && mats.gate && (
+          <mesh
+            material={mats.gate}
+            renderOrder={100 + door.gate.y / 10000}
+            position={[...realmLocal(door.gate.x, door.gate.y - door.gate.h / 2), 0]}
+            scale={[door.gate.w, door.gate.h, 1]}
+          >
+            <planeGeometry />
+          </mesh>
+        )}
+        {vortex && <primitive object={vortex.points} renderOrder={door?.gate ? 100 + door.gate.y / 10000 + 1e-6 : 5.5} />}
         <primitive object={feetFx.shadow} />
         <primitive object={feetFx.dust} />
         <PeersView realm={id} body={mats.hero} local={realmLocal} scale={HERO_SCALE} order={(y) => 100 + y / 10000} />

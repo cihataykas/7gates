@@ -91,9 +91,9 @@ void main() {
   float shape = step(0.5, tgt.w);
   tgt.xy += uShapeOffset * shape;
 
-  // Live shapes move every frame: instead of springing (which rings, and blows up at low frame rates), shape
-  // particles close a fixed share of the gap each frame, with a faint shimmer.
-  if (uFollow > 0.0 && shape > 0.5) {
+  // Live shapes move every frame: instead of springing (which rings, and blows up at low frame rates), their
+  // following particles (w = 2) close a fixed share of the gap each frame, with a faint shimmer.
+  if (uFollow > 0.0 && tgt.w > 1.5) {
     vec2 shimmer = curl(pos.xy * 0.0032, uTime * 0.07) * uNoise;
     gl_FragColor = vec4((tgt.xyz - pos.xyz) * uFollow / max(uStep, 0.001) + vec3(shimmer, 0.0), vel.w);
     return;
@@ -167,6 +167,7 @@ uniform sampler2D uPos;
 uniform sampler2D uCol;
 uniform sampler2D uTarget;
 uniform float uSize;
+uniform float uFreeSize;
 uniform float uDpr;
 uniform float uSettle;
 uniform float uSettleAlpha;
@@ -191,7 +192,9 @@ void main() {
   c.a *= mix(twinkle, 1.0, shape);
   vCol = c;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p.xyz, 1.0);
-  gl_PointSize = max(1.0, uSize * uDpr * (0.75 + 0.5 * fract(p.w * 7.31)) * mix(uAmbientScale, 1.0, shape));
+  // A live shape's following particles (w = 2) and ambient dust take uSize; other shape particles uFreeSize.
+  float size = shape > 0.5 && tgt.w < 1.5 ? uFreeSize : uSize;
+  gl_PointSize = max(1.0, size * uDpr * (0.75 + 0.5 * fract(p.w * 7.31)) * mix(uAmbientScale, 1.0, shape));
 }
 `;
 

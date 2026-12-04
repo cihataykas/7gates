@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { keyHint, nameTag } from '../scene/controls';
+import { isTouch, keyHint, nameTag } from '../scene/controls';
 import { useDialog } from '../scene/dialog-store';
 import { useRealm } from '../scene/realm-store';
 import { BUBBLE_S, useChat, type Line } from './chat';
@@ -48,6 +48,8 @@ function Panel() {
   const setOpen = useChat((s) => s.setOpen);
   const [text, setText] = useState('');
   const [quiet, setQuiet] = useState(false);
+  const [touch, setTouch] = useState(false);
+  useEffect(() => setTouch(isTouch()), []);
   const input = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
 
@@ -128,11 +130,11 @@ function Panel() {
               if (!text.trim()) close();
             }}
           />
-          <kbd>Enter</kbd>
+          <kbd>{touch ? 'send' : 'Enter'}</kbd>
         </form>
       ) : (
         <button type="button" className="chat-open" aria-label="Talk (Enter)" onClick={() => canTalk() && setOpen(true)}>
-          <kbd>Enter</kbd> to talk
+          <kbd>{touch ? 'tap' : 'Enter'}</kbd> to talk
           <span className="chat-count">{headcount(counts, realm)}</span>
         </button>
       )}

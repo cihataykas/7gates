@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { liveShape } from '../../particles/engine/live-shape';
 import { shapeOffset } from '../../particles/engine/shape-offset';
-import { controls, floatLabel, keyHint, learned, NAME_ROOM, nameTag } from './controls';
+import { controls, floatLabel, isTouch, keyHint, learned, NAME_ROOM, nameTag, stick } from './controls';
 import { createCreature, CREATURE_SCALE, FORMS, type Creature } from './creatures';
 import { BODY_CENTER, morphPoints, ORB, orbPoints, silhouette } from './light';
 import { useDialog } from './dialog-store';
@@ -105,7 +105,7 @@ const PLATFORM_START = (() => {
   return rank.map((r) => T.platforms + r * T.platformGap);
 })();
 // Grain size in texels for each kind of sprite that assembles: about a screen pixel each, so they pile up like sand.
-const CHUNK = { island: 5, tree: 5, platform: 4, occluder: 3 };
+const CHUNK = { island: 5, tree: 5, platform: 4, occluder: 3, gate: 7 };
 
 const PARALLAX = { x: 16, y: 9 };
 const BLEED = 1.03;
@@ -126,6 +126,13 @@ const SPIRIT_LINES = [
   'This island is the workshop of Cihat Aykaş. He builds AI products end to end, from the model to the App Store.',
   'Press space to become light and fly where you like. Press it again to fall back to earth.',
   'And while you are light, press E: light can take any shape it likes.',
+];
+// The same, said to fingers.
+const SPIRIT_LINES_TOUCH = [
+  SPIRIT_LINES[0],
+  SPIRIT_LINES[1],
+  'Tap twice to become light and fly where you like. Tap twice again to fall back to earth.',
+  'And while you are light, hold a finger down: light can take any shape it likes.',
 ];
 const PAVILION_LINES = [
   'The pavilion doors are still closed.',
@@ -278,6 +285,30 @@ function islandInWorld(realm: NetRealm, x: number, y: number) {
   };
 }
 
+// The themed gates standing on the door islands (see content's gateDoor), seen from the sky: put where each stands on
+// its island's land, at the island's size, the same way `islandInWorld` puts people there. They assemble with it.
+const ISLAND_GATES = GATES.flatMap((g) => {
+  const gate = REALMS[g.realm].door?.gate;
+  if (!gate) return [];
+  const pl = PLATFORMS[g.platform];
+  const kind = PLATFORM_KINDS[pl.kind];
+  const land = LANDS[REALMS[g.realm].land];
+  const fx = kind.w / land.w;
+  const fy = kind.h / land.h;
+  return [
+    {
+      id: g.realm,
+      src: gate.src,
+      platform: g.platform,
+      x: pl.x + (gate.x - gate.w / 2 - land.x) * fx,
+      y: pl.y + (gate.y - gate.h - land.y) * fy,
+      w: gate.w * fx,
+      h: gate.h * fy,
+      foot: pl.y + (gate.y - land.y) * fy,
+    },
+  ];
+});
+
 export default function LivingMiniature() {
   const urls = useMemo(
     () => [
@@ -292,6 +323,7 @@ export default function LivingMiniature() {
       WANDERER_SCARF_SRC,
       TREE_MASK_SRC,
       SKY_CLEAR_SRC,
+      ...ISLAND_GATES.map((g) => g.src),
     ],
     [],
   );
@@ -343,6 +375,7 @@ export default function LivingMiniature() {
           return m;
         }),
         steps: STEPS.map((s) => spriteMaterial(tex(s.src))),
+        gates: ISLAND_GATES.map((g) => chunkMaterial(tex(g.src), g)),
         occluders: OCCLUDERS.map((s) => {
           const m = chunkMaterial(tex(s.src), s);
           m.uniforms.uSpan.value = 0.5;
@@ -391,6 +424,7 @@ export default function LivingMiniature() {
       tree: chunkGeometry(alpha.tree, CHUNK.tree),
       platforms: PLATFORMS.map((p) => chunkGeometry(kindAlpha(PLATFORM_KINDS[p.kind].src), CHUNK.platform, p.flip)),
       occluders: OCCLUDERS.map((d) => chunkGeometry(readAlpha(tex(d.src)), CHUNK.occluder)),
+      gates: ISLAND_GATES.map((g) => chunkGeometry(readAlpha(tex(g.src)), CHUNK.gate)),
     };
   }, [textures, urls, alpha]);
 
@@ -426,6 +460,7 @@ export default function LivingMiniature() {
   const feetFx = useMemo(() => heroFx(), []);
   useEffect(() => () => feetFx.dispose(), [feetFx]);
   const keys = useRef(new Set<string>());
+  const touch = useMemo(isTouch, []);
   const pointer = useRef({ x: 0, y: 0, nx: 0, ny: 0, sx: 0, sy: 0, inside: false, down: false, space: false, spaceHeld: false, shift: false });
   const creatures = useRef(new Map<number, Creature>());
   const live = useRef({
@@ -484,7 +519,7 @@ export default function LivingMiniature() {
 
   useEffect(() => {
     const p = pointer.current;
-    const onUi =(e: Event) => e.target instanceof Element && !!e.target.closest('a, button, .dialog-box');
+    const onUi =(e: Event) => e.target instanceof Element && !!e.target.closest('a, button, .dialog-box, .touch-ui');
     const move = (e: PointerEvent) => {
       p.x = e.clientX - window.innerWidth / 2;
       p.y = window.innerHeight / 2 - e.clientY;
@@ -651,7 +686,7 @@ export default function LivingMiniature() {
       if (id === 'pavilion') say('Pavilion', PAVILION_LINES);
       if (id === 'spirit') {
         s.spiritTarget = { x: w.pos.x + 38, y: w.pos.y - 150 };
-        say('The spirit', SPIRIT_LINES, () => {
+        say('The spirit', touch ? SPIRIT_LINES_TOUCH : SPIRIT_LINES, () => {
           s.spiritTarget = { ...SPIRIT_HOME };
         });
       }
@@ -678,7 +713,22 @@ export default function LivingMiniature() {
     const w = walker.current;
     const g = world.current;
     const gate = GATES.find((x) => x.realm === from);
-    if (!g || !gate) return;
+    if (!g) return;
+    if (!gate) {
+      // Lost in a world (not back through a gate): born again on the main island, dropping onto the stairway.
+      w.pos = { ...START };
+      w.face('up');
+      w.sitting = false;
+      w.path = [];
+      s.pull = s.immune = null;
+      s.pullK = 0;
+      s.mode = 'walk';
+      s.modeAt = s.respawnAt = s.t;
+      s.pending = null;
+      s.place = null;
+      morphPoints({ kind: 'idle' });
+      return;
+    }
     const crossing = useRealm.getState().crossing;
     s.pull = gate;
     s.pullK = 1;
@@ -800,7 +850,7 @@ export default function LivingMiniature() {
     }
     markDrawn('world');
 
-    const input = { x: 0, y: 0 };
+    const input = { x: stick.x, y: stick.y };
     keys.current.forEach((k) => {
       input.x += MOVE_KEYS[k]?.x ?? 0;
       input.y += MOVE_KEYS[k]?.y ?? 0;
@@ -856,7 +906,7 @@ export default function LivingMiniature() {
       floatLabel.x = top.x;
       floatLabel.y = top.y;
       floatLabel.title = s.pull.title;
-      floatLabel.sub = 'Hold Space to dive in · steer away to stay out';
+      floatLabel.sub = touch ? 'double tap to dive in · steer away to stay out' : 'Hold Space to dive in · steer away to stay out';
     }
     if (cursor !== s.cursor) document.body.style.cursor = s.cursor = cursor;
 
@@ -867,7 +917,10 @@ export default function LivingMiniature() {
         s.touched = true;
         if (spot) visit(spot.id);
         else if (gate) enterGate(gate);
-        else if (ground) travel(ground);
+        // On a touch screen only the joystick moves him: a tap on bare ground or sky is nothing.
+        else if (touch) {
+          // (nothing)
+        } else if (ground) travel(ground);
         else if (s.mode === 'light') {
           s.orbTarget = { x: at.x, y: at.y };
           s.autoDrop = false;
@@ -1267,6 +1320,7 @@ export default function LivingMiniature() {
     const islandIn = easeOutCubic(progress(t, T.island, 0.9));
     mats.base.uniforms.uAssemble.value = t - T.island;
     mats.platforms.forEach((m, i) => (m.uniforms.uAssemble.value = t - PLATFORM_START[i]));
+    mats.gates.forEach((m, i) => (m.uniforms.uAssemble.value = t - PLATFORM_START[ISLAND_GATES[i].platform] - 0.4));
     mats.tree.uniforms.uAssemble.value = t - T.tree;
     mats.tree.uniforms.uTime.value = t;
     mats.tree.uniforms.uHover.value = s.tree;
@@ -1390,6 +1444,16 @@ export default function LivingMiniature() {
             renderOrder={4}
             frustumCulled={false}
             {...sprite({ ...PLATFORM_KINDS[p.kind], id: p.kind, x: p.x, y: p.y })}
+          />
+        ))}
+        {ISLAND_GATES.map((g, i) => (
+          <mesh
+            key={g.id}
+            geometry={geo.gates[i]}
+            material={mats.gates[i]}
+            renderOrder={SORTED_BASE + g.foot / 10000}
+            frustumCulled={false}
+            {...sprite(g)}
           />
         ))}
 

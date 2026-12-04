@@ -4,7 +4,8 @@ import { glideTo, hiss, noiseBed, pent, tone, type Engine } from './engine';
 // Each realm's ambience: a scene of a few beds (wind, water, waves) and voices that come and go, under a quiet pad,
 // all in the one pentatonic scale. A scene plays into its own gain, so realms crossfade as the visitor crosses.
 
-export type Frame = { t: number; dt: number; wind: number; observed: number };
+// `room` and `hero`: where he is in a gate's world (realm px), for the sounds that come from a place.
+export type Frame = { t: number; dt: number; wind: number; observed: number; room: string; hero: { x: number; y: number } | null };
 
 export type Scene = {
   gain: GainNode;
@@ -66,6 +67,24 @@ function scene(e: Engine, build: (dest: GainNode) => { tick?: (f: Frame) => void
     stop: () => {
       s.stop();
       gain.disconnect();
+    },
+  };
+}
+
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+
+// A part of a scene heard as if from somewhere: its own level and brightness (a wall between, a door, distance).
+function zone(e: Engine, dest: AudioNode) {
+  const input = e.ctx.createGain();
+  const filter = e.ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 18000;
+  input.connect(filter).connect(dest);
+  return {
+    input,
+    set: (gain: number, cutoff: number, seconds = 0.4) => {
+      glideTo(input.gain, gain, e, seconds);
+      glideTo(filter.frequency, cutoff, e, seconds);
     },
   };
 }
@@ -239,6 +258,164 @@ function superposition(e: Engine, dest: AudioNode) {
   };
 }
 
+// --- The worlds behind the gates ---------------------------------------------------------------------------------
+
+// A storm at sea: driving rain, the sea's roar swelling and breaking, timbers groaning (the thunder comes with the
+// lightning, from the world itself).
+function storm(e: Engine, dest: AudioNode) {
+  // The rain: a hard hiss of it all around, its body on the water and the deck, and gusts of it lashing.
+  const rain = noiseBed(e, 'highpass', 1500, 0.4, dest, 0.25);
+  const body = noiseBed(e, 'bandpass', 900, 0.6, dest, 0.3);
+  const lash = noiseBed(e, 'bandpass', 3200, 0.9, dest, 0.2);
+  const roar = noiseBed(e, 'lowpass', 380, 0.5, dest, 0.25);
+  const creak = every(() => rnd(3, 7));
+  // Drops drumming on the deck and the rail close by.
+  const drop = every(() => rnd(0.008, 0.05));
+  return {
+    tick: (f: Frame) => {
+      const swell = Math.pow(0.5 + 0.5 * Math.sin(f.t * ((Math.PI * 2) / 6.5)), 2);
+      const gust = Math.pow(0.5 + 0.5 * Math.sin(f.t * 0.31) * Math.sin(f.t * 0.17 + 1), 1.5);
+      glideTo(rain.gain.gain, 0.16 + 0.06 * gust, e, 0.3);
+      glideTo(body.gain.gain, 0.1 + 0.05 * gust, e, 0.3);
+      glideTo(lash.gain.gain, 0.02 + 0.1 * gust * (0.6 + 0.4 * Math.sin(f.t * 5.3)), e, 0.12);
+      glideTo(lash.pan.pan, 0.6 * Math.sin(f.t * 0.23), e, 0.8);
+      drop(f.t, () => hiss(e, { decay: rnd(0.008, 0.025), gain: rnd(0.02, 0.07), freq: rnd(1800, 5200), q: rnd(2, 5), pan: rnd(-0.9, 0.9), verb: 0.15, dest }));
+      glideTo(roar.gain.gain, 0.06 + 0.16 * swell, e, 0.3);
+      glideTo(roar.pan.pan, 0.5 * Math.sin(f.t * 0.2), e, 1);
+      creak(f.t, () => hiss(e, { attack: 0.2, decay: 0.5, gain: 0.04, freq: rnd(150, 230), sweep: rnd(1.2, 1.6), q: 16, pan: rnd(-0.6, 0.6), verb: 0.2, dest }));
+    },
+    stop: () => {
+      rain.stop();
+      body.stop();
+      lash.stop();
+      roar.stop();
+    },
+  };
+}
+
+// Low and steady under a world: a rumble, a hum, the noise of a city or a train's wheels.
+function rumble(e: Engine, dest: AudioNode, freq: number, level: number) {
+  const bed = noiseBed(e, 'lowpass', freq, 0.7, dest, 0.15);
+  return {
+    tick: (f: Frame) => glideTo(bed.gain.gain, level * (0.85 + 0.15 * Math.sin(f.t * 0.4)), e, 0.5),
+    stop: () => bed.stop(),
+  };
+}
+
+// Molten rock: slow fat bubbles bursting, and a breath far below.
+function lava(e: Engine, dest: AudioNode) {
+  const pop = every(() => rnd(0.3, 1.4));
+  const groan = every(() => rnd(6, 12));
+  return (f: Frame) => {
+    pop(f.t, () => tone(e, { freq: rnd(60, 140), type: 'sine', decay: rnd(0.1, 0.25), gain: rnd(0.02, 0.05), glide: 1.8, pan: rnd(-0.7, 0.7), verb: 0.4, dest }));
+    groan(f.t, () => tone(e, { freq: rnd(38, 52), type: 'sawtooth', attack: 1.2, decay: 2.5, gain: 0.02, glide: 0.8, cutoff: 200, pan: rnd(-0.4, 0.4), verb: 0.7, dest }));
+  };
+}
+
+// Voices without words in a crowd (the street, the café): little murmurs coming and going.
+function murmur(e: Engine, dest: AudioNode, busy: number) {
+  const talk = every(() => rnd(0.15, 0.6) / busy);
+  const cup = every(() => rnd(2, 6));
+  return (f: Frame) => {
+    talk(f.t, () => {
+      const t = e.ctx.currentTime;
+      const base = rnd(160, 320);
+      const pan = rnd(-0.8, 0.8);
+      for (let i = 0; i < 3; i++)
+        hiss(e, { at: t + i * rnd(0.08, 0.16), attack: 0.03, decay: 0.09, gain: 0.006, freq: base * rnd(2.5, 4), q: 6, sweep: rnd(0.8, 1.2), pan, verb: 0.3, dest });
+    });
+    cup(f.t, () => tone(e, { freq: rnd(2400, 3600), type: 'sine', decay: 0.12, gain: 0.006, pan: rnd(-0.6, 0.6), verb: 0.3, dest }));
+  };
+}
+
+// Monkeys somewhere up in the canopy.
+function monkeys(e: Engine, dest: AudioNode) {
+  const when = every(() => rnd(6, 14));
+  return (f: Frame) =>
+    when(f.t, () => {
+      const t = e.ctx.currentTime;
+      const pan = rnd(-0.9, 0.9);
+      const n = 3 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < n; i++)
+        tone(e, { freq: rnd(700, 1100), type: 'square', at: t + i * 0.13, attack: 0.01, decay: 0.08, gain: 0.004, glide: 1.5, cutoff: 1800, pan, verb: 0.6, dest });
+    });
+}
+
+// The rails under the carriage: two knocks every length of rail, and the steady roll between.
+function rails(e: Engine, dest: AudioNode) {
+  const knock = every(() => 1.15);
+  const whistle = every(() => rnd(25, 45));
+  return (f: Frame) => {
+    knock(f.t, () => {
+      const t = e.ctx.currentTime;
+      for (const at of [0, 0.16, 0.58, 0.74])
+        hiss(e, { at: t + at, decay: 0.06, gain: 0.05, type: 'lowpass', freq: 260, pan: at < 0.4 ? -0.2 : 0.2, verb: 0.1, dest });
+    });
+    whistle(f.t, () => {
+      const t = e.ctx.currentTime;
+      [pent(7), pent(9)].forEach((freq) => tone(e, { freq, type: 'triangle', at: t, attack: 0.15, decay: 1.6, gain: 0.012, cutoff: 1800, pan: -0.5, verb: 0.8, dest }));
+    });
+  };
+}
+
+// The locomotive somewhere ahead, faint through the carriages: its steady chuff, now and then a breath of steam.
+function locomotive(e: Engine, dest: AudioNode) {
+  const beat = 0.36;
+  let next = -1;
+  let n = 0;
+  const steam = every(() => rnd(9, 16));
+  return (f: Frame) => {
+    if (next < 0) next = f.t;
+    if (f.t >= next) {
+      next += beat;
+      n++;
+      const strong = n % 2 === 0;
+      hiss(e, { attack: 0.01, decay: 0.16, gain: strong ? 0.03 : 0.018, type: 'bandpass', freq: strong ? 700 : 900, q: 1.2, sweep: 0.6, pan: -0.55, verb: 0.3, dest });
+      hiss(e, { attack: 0.01, decay: 0.2, gain: strong ? 0.04 : 0.025, type: 'lowpass', freq: 220, pan: -0.5, verb: 0.2, dest });
+    }
+    steam(f.t, () => hiss(e, { attack: 0.3, decay: 1.4, gain: 0.02, type: 'highpass', freq: 2600, pan: -0.6, verb: 0.5, dest }));
+  };
+}
+
+// The café's own small sounds: spoons on saucers, a cup set down, the machine hissing now and then.
+function cafeClinks(e: Engine, dest: AudioNode) {
+  const spoon = every(() => rnd(1.2, 3.5));
+  const steam = every(() => rnd(10, 20));
+  return (f: Frame) => {
+    spoon(f.t, () => {
+      const t = e.ctx.currentTime;
+      const pan = rnd(-0.7, 0.7);
+      for (let i = 0; i < 2 + Math.floor(Math.random() * 3); i++)
+        tone(e, { freq: rnd(3200, 4600), type: 'sine', at: t + i * rnd(0.09, 0.15), decay: 0.07, gain: 0.008, pan, verb: 0.15, dest });
+    });
+    steam(f.t, () => hiss(e, { attack: 0.2, decay: 1.6, gain: 0.025, type: 'highpass', freq: 3400, pan: 0.4, verb: 0.1, dest }));
+  };
+}
+
+// The lava's surface close by: a steady seething, a spit now and then.
+function lavaHiss(e: Engine, dest: AudioNode) {
+  const bed = noiseBed(e, 'bandpass', 1400, 0.4, dest, 0.1);
+  const spit = every(() => rnd(1.5, 4));
+  return {
+    tick: (f: Frame) => {
+      glideTo(bed.gain.gain, 0.03 * (0.8 + 0.2 * Math.sin(f.t * 0.7)), e, 0.4);
+      spit(f.t, () => hiss(e, { decay: rnd(0.15, 0.3), gain: 0.03, type: 'bandpass', freq: rnd(2200, 3600), q: 3, sweep: 0.5, pan: rnd(-0.8, 0.8), verb: 0.4, dest }));
+    },
+    stop: () => bed.stop(),
+  };
+}
+
+// Waves slapping the hull below the rail, each with its spray, in time with the swell.
+function hullWaves(e: Engine, dest: AudioNode) {
+  const slap = every(() => rnd(1.4, 3.2));
+  return (f: Frame) =>
+    slap(f.t, () => {
+      const t = e.ctx.currentTime;
+      hiss(e, { at: t, attack: 0.02, decay: 0.5, gain: 0.09, type: 'lowpass', freq: 420, pan: 0, verb: 0.2, dest });
+      hiss(e, { at: t + 0.05, attack: 0.05, decay: 0.9, gain: 0.05, type: 'highpass', freq: 2200, sweep: 0.6, pan: 0, verb: 0.3, dest });
+    });
+}
+
 // --- Scenes ------------------------------------------------------------------------------------------------------
 
 type Piece = { tick?: (f: Frame) => void; stop?: () => void } | ((f: Frame) => void);
@@ -278,6 +455,72 @@ export function makeScene(e: Engine, realm: RealmId): Scene {
       return compose(e, (d) => [reversed(e, d), wind(e, d, 0.25), withPad(e, d, [73.42, 110, 164.81], 0.014)]);
     case 'quantum':
       return compose(e, (d) => [superposition(e, d)]);
+    case 'storm':
+      return compose(e, (d) => {
+        // The sea breaking against the hull: loudest at the rails (the deck's edges), from that side.
+        const sea = zone(e, d);
+        const panner = e.ctx.createStereoPanner();
+        panner.connect(sea.input);
+        return [
+          storm(e, d),
+          (f: Frame) => {
+            const x = f.hero?.x ?? 840;
+            const left = clamp01((420 - x) / 360);
+            const right = clamp01((x - 1260) / 360);
+            const aft = f.hero ? clamp01((f.hero.y - 760) / 160) * 0.5 : 0;
+            sea.set(0.35 + Math.max(left, right, aft) * 1.2, 1200 + Math.max(left, right, aft) * 4000, 0.5);
+            glideTo(panner.pan, right - left, e, 0.6);
+          },
+          hullWaves(e, panner),
+          wind(e, d, 1.8),
+          withPad(e, d, [73.42, 110], 0.01),
+        ];
+      });
+    case 'summit':
+      return compose(e, (d) => [wind(e, d, 1.5), bells(e, d), withPad(e, d, [146.83, 220, 329.63], 0.01)]);
+    case 'underworld':
+      return compose(e, (d) => {
+        // The lava runs along the back of the cavern: louder and brighter as he comes up to its edge.
+        const fire = zone(e, d);
+        return [
+          rumble(e, d, 90, 0.09),
+          (f: Frame) => {
+            const near = f.hero ? clamp01(1 - (f.hero.y - 610) / 320) : 0.4;
+            fire.set(0.45 + near * 1.1, 900 + near * 5000, 0.5);
+          },
+          lava(e, fire.input),
+          lavaHiss(e, fire.input),
+          reversed(e, d),
+          withPad(e, d, [55, 82.41], 0.014),
+        ];
+      });
+    case 'city':
+      return compose(e, (d) => {
+        const street = zone(e, d);
+        const cafe = zone(e, d);
+        return [
+          rumble(e, street.input, 260, 0.03),
+          murmur(e, street.input, 0.6),
+          birds(e, street.input),
+          // Inside, the street goes dull and far behind the glass; outside, the café is heard from its open door.
+          (f: Frame) => {
+            const inside = f.room === 'cafe';
+            street.set(inside ? 0.45 : 1, inside ? 520 : 18000, 0.6);
+            const door = f.hero ? clamp01(1 - Math.hypot(f.hero.x - 1360, (f.hero.y - 672) * 1.6) / 520) : 0;
+            cafe.set(inside ? 1 : 0.08 + door * 0.9, inside ? 18000 : 900 + door * 3500, 0.5);
+          },
+          murmur(e, cafe.input, 1.4),
+          cafeClinks(e, cafe.input),
+          withPad(e, d, [123.47, 185, 293.66], 0.01),
+        ];
+      });
+    case 'forest':
+      return compose(e, (d) => [wind(e, d, 0.5), birds(e, d), birds(e, d), monkeys(e, d), withPad(e, d, [110, 164.81, 246.94], 0.012)]);
+    case 'beach':
+      // The waves on the sand and the gulls are the world's own (they sound as they happen); here only the sea far out.
+      return compose(e, (d) => [rumble(e, d, 220, 0.025), wind(e, d, 0.3), withPad(e, d, [146.83, 220, 369.99], 0.012)]);
+    case 'train':
+      return compose(e, (d) => [rumble(e, d, 160, 0.07), rails(e, d), locomotive(e, d), withPad(e, d, [98, 146.83, 220], 0.012)]);
   }
 }
 

@@ -7,11 +7,14 @@ import WorldAudio, { SoundToggle } from './audio/world-audio';
 import DialogBox from './dialog-box';
 import GenesisHint from './genesis-hint';
 import KeyHint from './key-hint';
+import MobileControls from './mobile-controls';
 import NamePrompt from './name-prompt';
 import NameTag from './name-tag';
 import WorldNet from './net/world-net';
 import PixelIcon from './pixel-icon';
 import { BookTurns, ExhibitCard, FloatLabel, RealmBar } from './realm-ui';
+import RotateGate from './rotate-gate';
+import ScreenWeather from './screen-weather';
 import { THIN_FRAME } from './scene/sprites.generated';
 
 const WorldScene = dynamic(() => import('./world-scene'), { ssr: false });
@@ -41,8 +44,9 @@ export default function PageClient() {
 
   return (
     <main className="particles-page world-page" data-genesis="true">
-      <h1 className="sr-only">Cihat Aykaş — AI Product Engineer</h1>
+      <h1 className="sr-only">7 Gates — Cihat Aykaş</h1>
       <WorldScene />
+      <ScreenWeather />
       {/* Thin tezhip border: a 9-slice with whole corners and repeating edges, drawn at 2× with hard pixels. */}
       <div
         className="world-frame"
@@ -82,6 +86,8 @@ export default function PageClient() {
       <DialogBox />
       <GenesisHint />
       <NamePrompt />
+      <MobileControls />
+      <RotateGate />
       <WorldAudio />
     </main>
   );

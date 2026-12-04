@@ -9,7 +9,7 @@ import { genesis, genesisSince, GENESIS } from '../scene/genesis';
 import { CROSS_IN, CROSS_OUT, useRealm, type RealmId } from '../scene/realm-store';
 import { wind } from '../scene/wind';
 import { makeScene, type Scene } from './ambience';
-import { getEngine, glideTo, onSoundChange, setMuted, sound, soundState, unlock } from './engine';
+import { getEngine, glideTo, onSoundChange, setMuted, setRoom, sound, soundState, unlock, type Acoustics } from './engine';
 import * as sfx from './sfx';
 
 // The ground under the wanderer's feet in each realm.
@@ -24,6 +24,37 @@ const SURFACE: Record<RealmId, typeof soundState.surface> = {
   shrine: 'stone',
   moongate: 'stone',
   quantum: 'void',
+  storm: 'wood',
+  summit: 'snow',
+  underworld: 'stone',
+  city: 'stone',
+  forest: 'grass',
+  beach: 'sand',
+  train: 'carpet',
+};
+
+// How each place answers (engine.ts setRoom): the open sky rings long and bright; a cavern answers late and dark
+// and long; the train's carriage and the café are small and dead; the mountain gives back a late echo; the storm's
+// wind eats every tail.
+const SKY: Acoustics = { wet: 0.55, damp: 9000, pre: 0.02 };
+const ACOUSTICS: Partial<Record<string, Acoustics>> = {
+  fountain: { wet: 0.5, damp: 7000, pre: 0.02 },
+  terrace: { wet: 0.45, damp: 7000, pre: 0.02 },
+  pier: { wet: 0.5, damp: 6000, pre: 0.025 },
+  meadow: { wet: 0.35, damp: 7000, pre: 0.015 },
+  glade: { wet: 0.4, damp: 6000, pre: 0.015 },
+  court: { wet: 0.7, damp: 6000, pre: 0.03 },
+  shrine: { wet: 0.75, damp: 5500, pre: 0.035 },
+  moongate: { wet: 0.85, damp: 8000, pre: 0.04 },
+  quantum: { wet: 0.95, damp: 9000, pre: 0.05 },
+  storm: { wet: 0.22, damp: 3200, pre: 0.01 },
+  summit: { wet: 0.4, damp: 8000, pre: 0.11 },
+  underworld: { wet: 1.25, damp: 2600, pre: 0.06 },
+  'city.street': { wet: 0.38, damp: 6000, pre: 0.015 },
+  'city.cafe': { wet: 0.18, damp: 4200, pre: 0.006 },
+  forest: { wet: 0.45, damp: 4500, pre: 0.02 },
+  beach: { wet: 0.16, damp: 7000, pre: 0.01 },
+  train: { wet: 0.12, damp: 3000, pre: 0.004 },
 };
 
 // Runs the world's sound: opens it on the first gesture, keeps each realm's ambience playing (crossfading as the
@@ -51,7 +82,7 @@ export default function WorldAudio() {
 
     // --- What happens in the stores ---
     const offRealm = useRealm.subscribe((s, prev) => {
-      if (s.crossing && !prev.crossing) sfx.crossing(s.crossing.tone === 'seamless' ? 1.3 : CROSS_OUT + CROSS_IN);
+      if (s.crossing && !prev.crossing && s.crossing.tone !== 'black') sfx.crossing(s.crossing.tone === 'seamless' ? 1.3 : CROSS_OUT + CROSS_IN);
       if (s.exhibit !== prev.exhibit) {
         if (s.exhibit) sfx.chime(true);
         else if (prev.exhibit) sfx.chime(false);
@@ -71,6 +102,7 @@ export default function WorldAudio() {
     let hintShown = false;
     let observed = 0;
     let wasLight = soundState.light;
+    let place = '';
     const orb = { x: shapeOffset.x, y: shapeOffset.y, speed: 0 };
     const tick = () => {
       frame = requestAnimationFrame(tick);
@@ -102,7 +134,13 @@ export default function WorldAudio() {
       if (opening) worldLevel = since === null || since < GENESIS.ignite ? 0 : 1;
       if (!scenes.has(realm)) scenes.set(realm, { scene: makeScene(e, realm), quietSince: -1 });
       observed += ((soundState.observed ? 1 : 0) - observed) * Math.min(1, dt * 1.5);
-      const f = { t: now, dt, wind: Math.min(1.5, wind.strength), observed };
+      const f = { t: now, dt, wind: Math.min(1.5, wind.strength), observed, room: soundState.room, hero: soundState.hero };
+      // The room's answer, as he goes from place to place (and through the café's door).
+      const here = soundState.room ? `${realm}.${soundState.room}` : realm;
+      if (here !== place) {
+        place = here;
+        setRoom(e, ACOUSTICS[here] ?? ACOUSTICS[realm] ?? SKY, 1.5);
+      }
       scenes.forEach((v, id) => {
         const target = id === realm ? (id === 'world' ? worldLevel : 1) : 0;
         glideTo(v.scene.gain.gain, target, e, target > 0 ? (opening ? 4 : 2.2) : 1.2);

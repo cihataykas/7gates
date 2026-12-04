@@ -52,6 +52,8 @@ const RIFFLE_SPEED = TURN_SPEED; // the old leaves turn just as slowly, only clo
 const CLOSE_SPEED = 3;
 // Open, the book lies tilted back this far (radians), so the page blocks show their edges below the spread.
 const OPEN_TILT = 0.46;
+// How far the open book floats: its bob (share of the view's height) and its sway (radians) about each axis.
+const FLOAT = { lift: 0.007, pitch: 0.035, yaw: 0.045, roll: 0.012 };
 const INK_TIME = 2.4;
 const DUST = 360;
 const FILLERS = 4; // distinct textures shared by the riffling leaves
@@ -750,16 +752,19 @@ export default function Spellbook() {
     const restScale = (bookUi.anchor.size * toWorld) / COVER.w;
     const { ph } = pageSize();
     const openScale = (ph * toWorld) / PAGE_H;
+    // Open, it keeps floating: a slow bob and a gentle sway in all three axes, small enough to read through.
+    const bob = Math.sin(t * 0.83) * FLOAT.lift * e;
     root.position.lerpVectors(rest, new THREE.Vector3(0, 0.035 * VIEW_H, 0), e);
+    root.position.y += bob * VIEW_H;
     // A little arc on the way, as if it were tossed up.
     root.position.y += Math.sin(Math.PI * e) * 0.12 * VIEW_H * (wantOpen ? 1 : 0.4);
     root.scale.setScalar(restScale + (openScale - restScale) * easeOut(b.open));
     const restYaw = Math.sin(t * 0.7) * 0.55;
     const spin = Math.PI * 2 * (1 - e);
     root.rotation.set(
-      -1.05 * (1 - e) - 0.42 * Math.sin(Math.PI * e) - OPEN_TILT * e,
-      restYaw * (1 - e) + spin,
-      Math.sin(t * 0.9) * 0.05 * (1 - e) + Math.sin(Math.PI * e) * 0.18,
+      -1.05 * (1 - e) - 0.42 * Math.sin(Math.PI * e) - OPEN_TILT * e + Math.sin(t * 0.61 + 1.3) * FLOAT.pitch * e,
+      restYaw * (1 - e) + spin + Math.sin(t * 0.47) * FLOAT.yaw * e,
+      Math.sin(t * 0.9) * 0.05 * (1 - e) + Math.sin(Math.PI * e) * 0.18 + Math.sin(t * 0.71 + 2.1) * FLOAT.roll * e,
     );
     // Shut, the book turns about its own middle; open, about the spine, at a fixed depth (were it to follow the
     // stacks, the whole spread would shift a hair every time a leaf crossed over).
@@ -781,7 +786,7 @@ export default function Spellbook() {
     const sp = bookUi.spread;
     sp.ready = wantOpen && b.cover > 0.99 && b.spread >= RIFFLE;
     sp.halfW = (COVER.w * ph) / PAGE_H;
-    sp.cy = 0.035 * size.height;
+    sp.cy = (0.035 + bob) * size.height;
     sp.prev = b.spread > RIFFLE;
     sp.next = b.spread < leaves.length;
 

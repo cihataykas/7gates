@@ -1,4 +1,5 @@
-import type { IslandRealmId } from './realm-store';
+import { GATES } from './gates.generated';
+import type { GateWorldId, IslandRealmId } from './realm-store';
 import { LANDS, REALM } from './realms.generated';
 import type { Point } from './world-map';
 
@@ -31,13 +32,45 @@ export type RealmContent = {
   // Which painting is its land, mirrored when its island is mirrored in the sky.
   land: keyof typeof LANDS;
   flip?: boolean;
-  // A door into another realm, drawing the wanderer in as he comes near (realm px; `h` is its height).
-  door?: { x: number; y: number; h: number; foot: Point };
+  // A door into another realm, drawing the wanderer in as he comes near (realm px; `h` is its height): the moon
+  // gate's (painted in its land) into the quantum plane, the other islands' gates into their worlds.
+  door?: Door;
   spawn: Point;
   walk: Point[];
   obstacles: { x: number; y: number; rx: number; ry: number }[];
   exhibits: Exhibit[];
 };
+
+export type Door = {
+  to: 'quantum' | GateWorldId;
+  x: number;
+  y: number;
+  h: number;
+  // Where it takes him (he is drawn in within `reach` of it), and where he walks to coming back out.
+  foot: Point;
+  reach?: number;
+  out?: Point;
+  // A gate standing on the land (realm px: its middle, its foot, its size).
+  gate?: { src: string; x: number; y: number; w: number; h: number };
+};
+
+// A gate on an island, into the world behind it, standing with its foot at `base` (realm px), `height` tall.
+function gateDoor(to: GateWorldId, base: Point, o: { height?: number; reach?: number; out?: Point } = {}): Door {
+  const art = GATES[to];
+  const h = o.height ?? 250;
+  const w = h * art.aspect;
+  const top = base.y - h;
+  return {
+    to,
+    x: base.x + (art.open.x - 0.5) * w,
+    y: top + art.open.y * h,
+    h: art.open.h * h,
+    foot: { x: base.x, y: base.y + 4 },
+    reach: o.reach ?? 150,
+    out: o.out,
+    gate: { src: art.src, x: base.x, y: base.y, w, h },
+  };
+}
 
 // --- Empty stands -------------------------------------------------------------------------------------------------
 
@@ -93,9 +126,9 @@ const COURT_WALK: Point[] = Array.from({ length: 24 }, (_, i) => {
 export const REALMS: Record<IslandRealmId, RealmContent> = {
   fountain: {
     land: 'fountain',
-    name: 'The Fountain',
+    name: 'The Sea Gate',
     chapter: 'Works',
-    intro: ['The Fountain of Works.', 'Step onto a pedestal and the water remembers what was built there.'],
+    intro: ['The Sea Gate, island of Works.', 'Step onto a pedestal and the water remembers what was built there.'],
     spawn: { x: 845, y: 470 },
     walk: [
       { x: 125, y: 465 },
@@ -110,6 +143,7 @@ export const REALMS: Record<IslandRealmId, RealmContent> = {
       { x: 260, y: 558 },
     ],
     obstacles: [{ x: 845, y: 350, rx: 160, ry: 40 }],
+    door: gateDoor('beach', { x: 575, y: 348 }),
     exhibits: [
       empty('talktofit', { x: 420, y: 455 }, { x: 470, y: 500 }),
       empty('kanit', { x: 1270, y: 455 }, { x: 1220, y: 500 }),
@@ -119,10 +153,10 @@ export const REALMS: Record<IslandRealmId, RealmContent> = {
   },
   terrace: {
     land: 'terrace',
-    name: 'The Terraces',
+    name: 'The Ember Gate',
     chapter: 'Craft',
-    intro: ['The Terraces of Craft.', 'Four stations, from the model to the App Store. Walk the carpet to each.'],
-    spawn: { x: 840, y: 500 },
+    intro: ['The Ember Gate, island of Craft.', 'Four stations, from the model to the App Store. Walk the carpet to each.'],
+    spawn: { x: 840, y: 575 },
     walk: [
       { x: 60, y: 482 },
       { x: 150, y: 422 },
@@ -136,6 +170,7 @@ export const REALMS: Record<IslandRealmId, RealmContent> = {
       { x: 150, y: 560 },
     ],
     obstacles: [],
+    door: gateDoor('underworld', { x: 840, y: 428 }, { reach: 100 }),
     exhibits: [
       empty('models', { x: 300, y: 470 }, { x: 340, y: 505 }),
       empty('servers', { x: 640, y: 520 }, { x: 680, y: 548 }),
@@ -145,10 +180,10 @@ export const REALMS: Record<IslandRealmId, RealmContent> = {
   },
   pier: {
     land: 'pier',
-    name: 'The Pier',
+    name: 'The Storm Gate',
     chapter: 'Lab',
-    intro: ['The Pier of Experiments.', 'Each lantern keeps a small experiment alight. Stop under one to look.'],
-    spawn: { x: 220, y: 552 },
+    intro: ['The Storm Gate, island of Experiments.', 'Each lantern keeps a small experiment alight. Stop under one to look.'],
+    spawn: { x: 330, y: 560 },
     walk: [
       { x: 40, y: 560 },
       { x: 90, y: 515 },
@@ -162,6 +197,8 @@ export const REALMS: Record<IslandRealmId, RealmContent> = {
       { x: 50, y: 586 },
     ],
     obstacles: [],
+    // At the far end of the bridge, past the last lantern.
+    door: gateDoor('storm', { x: 1522, y: 402 }, { height: 150, reach: 60, out: { x: 1430, y: 440 } }),
     exhibits: [
       // Under the six lanterns.
       empty('lantern-1', { x: 405, y: 418 }, { x: 370, y: 505 }, 90),
@@ -175,47 +212,51 @@ export const REALMS: Record<IslandRealmId, RealmContent> = {
   // Islands still waiting for their story: walkable, empty for now.
   meadow: {
     land: 'meadow',
-    name: 'The Meadow',
+    name: 'The Rail Gate',
     chapter: '',
     spawn: { x: 840, y: 480 },
     walk: MEADOW_WALK,
     obstacles: [{ x: 300, y: 395, rx: 50, ry: 22 }],
+    door: gateDoor('train', { x: 1180, y: 396 }),
     exhibits: [],
   },
   glade: {
     land: 'meadow',
     flip: true,
-    name: 'The Glade',
+    name: 'The Forest Gate',
     chapter: '',
     spawn: { x: 832, y: 480 },
     walk: mirror(MEADOW_WALK),
     obstacles: [{ x: REALM.width - 300, y: 395, rx: 50, ry: 22 }],
+    door: gateDoor('forest', { x: REALM.width - 1180, y: 396 }),
     exhibits: [],
   },
   court: {
     land: 'islet',
-    name: 'The Lantern Court',
+    name: 'The City Gate',
     chapter: '',
     spawn: { x: 840, y: 420 },
     walk: COURT_WALK,
     obstacles: [],
+    door: gateDoor('city', { x: 560, y: 341 }),
     exhibits: [],
   },
   shrine: {
     land: 'islet',
     flip: true,
-    name: 'The Shrine',
+    name: 'The Snow Gate',
     chapter: '',
     spawn: { x: 832, y: 420 },
     walk: mirror(COURT_WALK),
     obstacles: [],
+    door: gateDoor('summit', { x: REALM.width - 560, y: 341 }),
     exhibits: [],
   },
   moongate: {
     land: 'moongate',
     name: 'The Moon Gate',
     chapter: '',
-    door: { x: 840, y: 288, h: 216, foot: { x: 840, y: 404 } },
+    door: { to: 'quantum', x: 840, y: 288, h: 216, foot: { x: 840, y: 404 } },
     spawn: { x: 840, y: 500 },
     walk: [
       { x: 330, y: 482 },
@@ -278,7 +319,7 @@ export const CHAPTERS: Chapter[] = [
       { kind: 'space', size: 8 },
       {
         kind: 'text',
-        text: 'This book writes itself as you wander. Every island you visit inks its chapter: the Fountain of Works, the Terraces of Craft, the Pier of Experiments.',
+        text: 'This book writes itself as you wander. Every island you visit inks its chapter: the Sea Gate of Works, the Ember Gate of Craft, the Storm Gate of Experiments.',
       },
     ],
   },
@@ -288,14 +329,14 @@ export const CHAPTERS: Chapter[] = [
     blocks: [
       { kind: 'heading', text: 'Contents' },
       { kind: 'rule' },
-      { kind: 'text', text: 'I. Works — the Fountain' },
-      { kind: 'text', text: 'II. Craft — the Terraces' },
-      { kind: 'text', text: 'III. Lab — the Pier' },
+      { kind: 'text', text: 'I. Works — the Sea Gate' },
+      { kind: 'text', text: 'II. Craft — the Ember Gate' },
+      { kind: 'text', text: 'III. Lab — the Storm Gate' },
       { kind: 'text', text: 'IV. Letters' },
       { kind: 'space', size: 14 },
       {
         kind: 'text',
-        text: 'Pages turn with a click, the arrow keys or a swipe. Escape closes the book; the sage will keep it for you.',
+        text: 'Pages turn with a click, a tap, the arrow keys or a swipe. The button below (or Escape) closes the book; the sage will keep it for you.',
       },
     ],
   },

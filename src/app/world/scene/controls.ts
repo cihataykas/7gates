@@ -17,3 +17,9 @@ export const nameTag = { visible: false, x: 0, y: 0 };
 export const NAME_ROOM = 30;
 // A name floating over whatever the pointer is on (an island that is a door), in the same screen units.
 export const floatLabel = { visible: false, x: 0, y: 0, title: '', sub: '' };
+// The touch joystick (mobile-controls.tsx): its tilt, -1..1 per axis (y down, as the keys), 0 when let go.
+export const stick = { x: 0, y: 0 };
+// A phone held upright: the world waits behind the rotate screen (rotate-gate.tsx) until it is turned sideways.
+export const portrait = { blocked: false };
+// Prompts worded for fingers rather than keys (a touch screen and no fine pointer).
+export const isTouch = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;

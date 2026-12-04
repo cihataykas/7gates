@@ -5,6 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { renderScale } from '../../particles/engine/render-scale';
+import { genesis, genesisSince, GENESIS } from './genesis';
 import { SEAM_FADE, seam, useRealm } from './realm-store';
 import { PALETTE_SIZE } from './sprites.generated';
 import { stepWind } from './wind';
@@ -22,11 +23,15 @@ const EXTRA = [
   '#000000', '#05030c', '#0c0820', '#170f38', '#241654', '#3a2378', '#5b37a6', '#8a5ad6',
   '#0d2a3a', '#13506a', '#1f8aa8', '#4fd0e8', '#a8f2ff', '#e8fbff', '#ffe8a8', '#c99a3c',
 ];
-const EXTRA_SIZE = EXTRA.length;
+// Room for a world's own colors after them (see pixelLook.colors).
+const WORLD_COLORS = 40;
+const EXTRA_SIZE = EXTRA.length + WORLD_COLORS;
 
 // Shared with the realms: `extra` turns on the cold colors; `overlays` are scenes with their own cameras (the 3D
 // book) drawn into the same low-resolution frame after the main scene, so they share its pixel grid and palette.
-export const pixelLook = { extra: false };
+// `colors`: a world behind a gate adds its own (snow, lava, the sea in a storm), up to WORLD_COLORS of them.
+// `cold: false`: a world without the quantum plane's cold colors (its snow stays white, not ice blue).
+export const pixelLook = { extra: false, cold: true, colors: [] as string[] };
 export const pixelOverlays = new Set<{ scene: THREE.Scene; camera: THREE.Camera }>();
 // Scenes drawn after the pixel pass, straight to the screen at full resolution (the open book, so its text reads).
 export const screenOverlays = new Set<{ scene: THREE.Scene; camera: THREE.Camera }>();
@@ -40,6 +45,8 @@ uniform float uFade;
 uniform sampler2D tPalette;
 uniform sampler2D tExtra;
 uniform float uExtra;
+uniform float uExtraFrom; // the first extra color used (past the cold ones, for a world without them)
+uniform float uVoid;
 uniform vec2 uResolution;
 uniform float uDither;
 varying vec2 vUv;
@@ -70,8 +77,19 @@ void main() {
       best = p;
     }
   }
+  // Until the sky is lit the dark is the void, pitch black, not the palette's darkest navy.
+  if (uVoid > 0.5) {
+    vec3 p = texture2D(tExtra, vec2(0.5 / ${EXTRA_SIZE}.0, 0.5)).rgb;
+    vec3 d = c - p;
+    float dist = dot(d * d, vec3(0.3, 0.59, 0.11));
+    if (dist < bestD) {
+      bestD = dist;
+      best = p;
+    }
+  }
   if (uExtra > 0.5) {
     for (int i = 0; i < ${EXTRA_SIZE}; i++) {
+      if (float(i) < uExtraFrom) continue;
       vec3 p = texture2D(tExtra, vec2((float(i) + 0.5) / ${EXTRA_SIZE}.0, 0.5)).rgb;
       vec3 d = c - p;
       float dist = dot(d * d, vec3(0.3, 0.59, 0.11));
@@ -122,7 +140,8 @@ export default function PixelPipeline({ pixelHeight = 450, dither = 0.03 }: Prop
 
   const pass = useMemo(() => {
     const extra = new Uint8Array(EXTRA_SIZE * 4);
-    EXTRA.forEach((hex, i) => {
+    // Unused world slots repeat the first color, so they never win on their own.
+    [...EXTRA, ...Array(WORLD_COLORS).fill(EXTRA[0])].forEach((hex, i) => {
       const c = new THREE.Color(hex);
       extra.set([c.r * 255, c.g * 255, c.b * 255, 255], i * 4);
     });
@@ -138,6 +157,8 @@ export default function PixelPipeline({ pixelHeight = 450, dither = 0.03 }: Prop
         tPalette: { value: null },
         tExtra: { value: extraTex },
         uExtra: { value: 0 },
+        uExtraFrom: { value: 0 },
+        uVoid: { value: 0 },
         uResolution: { value: new THREE.Vector2(1, 1) },
         uDither: { value: dither },
       },
@@ -149,7 +170,7 @@ export default function PixelPipeline({ pixelHeight = 450, dither = 0.03 }: Prop
     quad.frustumCulled = false;
     const passScene = new THREE.Scene();
     passScene.add(quad);
-    return { scene: passScene, material, quad, extraTex };
+    return { scene: passScene, material, quad, extraTex, colors: [] as string[] };
   }, [targets, dither]);
 
   useEffect(() => {
@@ -196,6 +217,20 @@ export default function PixelPipeline({ pixelHeight = 450, dither = 0.03 }: Prop
       gl.autoClear = auto;
     }
     pass.material.uniforms.uExtra.value = pixelLook.extra ? 1 : 0;
+    pass.material.uniforms.uExtraFrom.value = pixelLook.cold ? 0 : EXTRA.length;
+    if (pixelLook.colors !== pass.colors) {
+      pass.colors = pixelLook.colors;
+      const data = pass.extraTex.image.data as Uint8Array;
+      for (let i = 0; i < WORLD_COLORS; i++) {
+        const c = new THREE.Color(pixelLook.colors[i] ?? EXTRA[0]);
+        data.set([c.r * 255, c.g * 255, c.b * 255, 255], (EXTRA.length + i) * 4);
+      }
+      pass.extraTex.needsUpdate = true;
+    }
+    // The void stays pitch black through the bang and the gathering, until the sun's light has run across the sky.
+    const since = genesisSince();
+    const dark = genesis.mode === 'name' || genesis.mode === 'wait' || (since !== null && since < GENESIS.ignite + 2.2);
+    pass.material.uniforms.uVoid.value = dark ? 1 : 0;
     pass.material.uniforms.tScene.value = target.texture;
     if (seam.take) {
       // Keep this frame; draw the next ones into the other target.

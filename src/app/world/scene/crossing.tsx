@@ -14,13 +14,15 @@ void main() {
 `;
 
 // Going out, light (or the void behind the moon gate) bursts from one point with ragged rays until it covers the
-// screen. Coming in, it breaks up cell by cell, so the new realm shows through as it builds itself.
+// screen. Coming in, it breaks up cell by cell, so the new realm shows through as it builds itself. 'black' is for a
+// realm that has already gone dark by itself: it covers at once, with nothing to see, and clears the same way.
 const fragmentShader = /* glsl */ `
 uniform vec2 uFrom;
 uniform vec2 uAspect;
 uniform float uK;
 uniform float uIn;
 uniform float uVoid;
+uniform float uBlack;
 uniform float uTime;
 varying vec2 vUv;
 
@@ -34,7 +36,9 @@ void main() {
   vec3 dark = mix(vec3(0.0), vec3(0.13, 0.06, 0.25), smoothstep(0.2, 1.6, r) * 0.6);
   vec3 col = mix(light, dark, uVoid);
   float alpha;
-  if (uIn < 0.5) {
+  if (uBlack > 0.5 && uIn < 0.5) {
+    alpha = 1.0;
+  } else if (uIn < 0.5) {
     // Rays run ahead of the disc; the disc swallows them as it grows.
     float k = pow(uK, 1.5);
     float rays = pow(abs(sin(a * 7.0 + uTime * 0.7)) * abs(sin(a * 11.0 - uTime * 0.4)), 3.0);
@@ -49,7 +53,7 @@ void main() {
     alpha = step(uK * 1.05, 1.0 - n);
   }
   if (alpha < 0.5) discard;
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col * (1.0 - uBlack), 1.0);
 }
 `;
 
@@ -68,6 +72,7 @@ export default function Crossing() {
           uK: { value: 0 },
           uIn: { value: 0 },
           uVoid: { value: 0 },
+          uBlack: { value: 0 },
           uTime: { value: 0 },
         },
         depthTest: false,
@@ -88,10 +93,12 @@ export default function Crossing() {
     u.uK.value = k;
     u.uIn.value = crossing.phase === 'in' ? 1 : 0;
     u.uVoid.value = crossing.tone === 'void' ? 1 : 0;
+    u.uBlack.value = crossing.tone === 'black' ? 1 : 0;
     u.uTime.value = state.clock.elapsedTime;
     u.uFrom.value.set(0.5 + crossing.from.x / size.width, 0.5 + crossing.from.y / size.height);
     u.uAspect.value.set(size.width / size.height, 1);
-    if (k >= 1) advance();
+    // Already dark: nothing to cover, go straight through.
+    if (k >= 1 || (crossing.tone === 'black' && crossing.phase === 'out')) advance();
   });
 
   return (

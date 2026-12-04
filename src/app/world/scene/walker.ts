@@ -65,8 +65,10 @@ export class Walker {
       this.path = [];
       this.onArrive = null;
       this.sitting = false;
+      // Full speed on the keys; the joystick walks as fast as it is tilted.
       const len = Math.hypot(input.x, input.y);
-      this.pos = nav.slide(this.pos, (input.x / len) * SPEED * dt, (input.y / len) * SPEED * dt);
+      const pace = (Math.min(1, len) / len) * SPEED * dt;
+      this.pos = nav.slide(this.pos, input.x * pace, input.y * pace);
     } else if (this.path.length) {
       let budget = SPEED * dt;
       while (budget > 0 && this.path.length) {

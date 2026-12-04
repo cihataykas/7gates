@@ -1,13 +1,15 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { controls, keyHint, type KeyHintKind } from './scene/controls';
+import { controls, isTouch, keyHint, type KeyHintKind } from './scene/controls';
 
 const HINTS: Record<KeyHintKind, { key: string; label: string; aria: string }> = {
   light: { key: 'Space', label: 'light form', aria: 'Become light (Space)' },
   shift: { key: 'E', label: 'shapeshift', aria: 'Shapeshift (E)' },
   interact: { key: 'E', label: '', aria: 'Interact (E)' },
 };
+// The same, for fingers: a double tap anywhere is light, a long press shapeshifts, the prompt itself can be tapped.
+const TOUCH_KEYS: Record<KeyHintKind, string> = { light: 'double tap', shift: 'hold', interact: 'tap' };
 
 // The key prompt floating over the wanderer: "Space · light form" on foot, "E · shapeshift" over the light form, and
 // "E · <what it does>" over whatever he can use on foot.
@@ -22,6 +24,7 @@ export default function KeyHint() {
     let shown: boolean | null = null;
     let kind: KeyHintKind | null = null;
     let label: string | null = null;
+    const touch = isTouch();
     const tick = () => {
       const el = ref.current;
       if (el) {
@@ -34,7 +37,7 @@ export default function KeyHint() {
         if ((keyHint.kind !== kind || text !== label) && keyRef.current && labelRef.current) {
           kind = keyHint.kind;
           label = text;
-          keyRef.current.textContent = HINTS[kind].key;
+          keyRef.current.textContent = touch ? TOUCH_KEYS[kind] : HINTS[kind].key;
           labelRef.current.textContent = text;
           el.setAttribute('aria-label', kind === 'interact' ? `${text} (E)` : HINTS[kind].aria);
         }

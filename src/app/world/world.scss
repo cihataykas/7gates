@@ -5,6 +5,12 @@ body:has(.world-page) .toolbar {
 }
 
 .world-page {
+  // Phones: the page never pans or zooms under the fingers.
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+
   .sr-only {
     position: absolute;
     width: 1px;
@@ -133,6 +139,11 @@ body:has(.world-page) .toolbar {
       animation: none;
     }
 
+    // Drawn in art pixels instead (pixelView in snap.ts); still there to type into and click.
+    &[data-pixel='true'] {
+      filter: opacity(0);
+    }
+
     .name-title {
       font-size: 16px;
       line-height: 1.6;
@@ -201,6 +212,49 @@ body:has(.world-page) .toolbar {
         color: #ffd77a;
         font: inherit;
       }
+    }
+  }
+
+  // On a phone the keyboard takes the lower half: the question sits at the top in one compact block, clear of it, so
+  // nothing has to scroll to show the field.
+  @media (pointer: coarse) {
+    .name-prompt[class] {
+      top: 16px;
+      flex-flow: row wrap;
+      justify-content: center;
+      gap: 14px 18px;
+      width: min(560px, calc(100vw - 32px));
+      animation-name: name-in-top;
+
+      &[data-phase='leaving'] {
+        animation-name: name-out;
+      }
+
+      .name-title {
+        flex-basis: 100%;
+        font-size: 14px;
+
+        br {
+          display: none;
+        }
+      }
+
+      input {
+        width: min(220px, 50vw);
+        padding: 6px 10px;
+        font-size: 18px;
+      }
+    }
+  }
+
+  @keyframes name-in-top {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 12px);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, 0);
     }
   }
 
@@ -281,6 +335,37 @@ body:has(.world-page) .toolbar {
 
   // Talking (net/chat-ui.tsx): a short log at the bottom left in outlined pixel letters over the scene, the line
   // being typed in the name prompt's gold-edged field, and speech bubbles over the speakers' names.
+  // On touch screens the joystick has the corner; the talk line sits beside it, smaller. The frame goes (the world
+  // gets the room), the links move into the corner it leaves, and where you are moves up to the top left.
+  @media (pointer: coarse) {
+    .chat[class] {
+      left: 172px;
+      bottom: 30px;
+      gap: 10px;
+      width: min(520px, calc(100vw - 200px));
+
+      .chat-log {
+        font-size: 18px;
+      }
+    }
+
+    .world-frame {
+      display: none;
+    }
+
+    .world-nav[style] {
+      top: 12px !important;
+      right: 14px !important;
+    }
+
+    .realm-bar[class] {
+      left: 14px;
+      top: 12px;
+      bottom: auto;
+      transform: none;
+    }
+  }
+
   .chat {
     position: absolute;
     z-index: 4;
@@ -457,6 +542,75 @@ body:has(.world-page) .toolbar {
   @keyframes chat-open-in {
     from {
       opacity: 0;
+    }
+  }
+
+  // Upright phones (rotate-gate.tsx): the dark over everything, the pixel phone and words drawn on their own canvas.
+  .rotate-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+
+    .rotate-back {
+      position: absolute;
+      inset: 0;
+      background: #0c0818;
+      transition: opacity 0.7s steps(6);
+    }
+
+    .rotate-art {
+      position: fixed;
+      image-rendering: pixelated;
+    }
+
+    &[data-phase='leaving'] {
+      pointer-events: none;
+
+      .rotate-back {
+        opacity: 0;
+      }
+    }
+  }
+
+  // Frost and the underworld's heat on the glass (screen-weather.tsx): over the world, under the frame and UI.
+  .screen-weather {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 2;
+    pointer-events: none;
+    image-rendering: pixelated;
+    visibility: hidden;
+  }
+
+  // The joystick (mobile-controls.tsx): a round pixel pad in the bottom-left corner (its stepped disc and knob are
+  // drawn there, cell by cell), a cream knob in it.
+  .touch-stick {
+    position: absolute;
+    z-index: 5;
+    left: 34px;
+    bottom: 34px;
+    width: 116px;
+    height: 116px;
+    display: grid;
+    place-items: center;
+    background: no-repeat center / 116px 116px;
+    image-rendering: pixelated;
+    opacity: 0.7;
+    touch-action: none;
+    transition: opacity 0.2s steps(2);
+
+    &[data-held='true'] {
+      opacity: 1;
+    }
+
+    .touch-knob {
+      position: relative;
+      width: 42px;
+      height: 42px;
+      background: no-repeat center / 42px 42px;
+      image-rendering: pixelated;
+      pointer-events: none;
     }
   }
 

@@ -13,6 +13,9 @@ uniform float uPx;
 uniform vec2 uSize;
 uniform vec2 uCenter;
 uniform vec2 uRadius;
+uniform vec3 uHueA;
+uniform vec3 uHueB;
+uniform vec3 uHueC;
 varying vec3 vColor;
 varying float vAlpha;
 
@@ -27,7 +30,7 @@ void main() {
   float th = aA.y + uTime * 0.35 + (1.0 / r) * 1.4;
   vec2 rp = uCenter + vec2(cos(th), sin(th)) * r * uRadius;
   float inside = smoothstep(0.15, 0.6, r);
-  vColor = mix(vec3(0.62, 0.45, 1.0), mix(vec3(0.45, 0.95, 1.0), vec3(1.0, 0.85, 0.5), hash(seed * 7.0)), hash(seed * 3.0));
+  vColor = mix(uHueA, mix(uHueB, uHueC, hash(seed * 7.0)), hash(seed * 3.0));
   vAlpha = clamp(uStrength, 0.0, 1.4) * smoothstep(1.0, 0.75, life) * inside * (0.35 + 0.65 * (1.0 - life));
   vec2 local = vec2(rp.x - uSize.x * 0.5, uSize.y * 0.5 - rp.y);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(local, 0.0, 1.0);
@@ -44,7 +47,29 @@ void main() {
 }
 `;
 
-export function doorVortex(door: { x: number; y: number; h: number }, count = 1600) {
+// Its colors, by where the door goes: the quantum plane's violet, cyan and gold unless the world has its own.
+const HUES: Record<string, [number, number, number][]> = {
+  default: [
+    [0.62, 0.45, 1.0],
+    [0.45, 0.95, 1.0],
+    [1.0, 0.85, 0.5],
+  ],
+  // A demon's spell: violet, magenta, and white-hot.
+  hex: [
+    [0.62, 0.3, 1.0],
+    [1.0, 0.35, 0.85],
+    [0.92, 0.85, 1.0],
+  ],
+  // Blood: dark red, red, and a few hot sparks.
+  underworld: [
+    [0.45, 0.0, 0.02],
+    [0.95, 0.06, 0.04],
+    [1.0, 0.32, 0.12],
+  ],
+};
+
+export function doorVortex(door: { x: number; y: number; h: number; to?: string }, count = 1600) {
+  const hue = HUES[door.to ?? ''] ?? HUES.default;
   let s = 7;
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const a = new Float32Array(count * 4);
@@ -62,6 +87,9 @@ export function doorVortex(door: { x: number; y: number; h: number }, count = 16
       uSize: { value: new THREE.Vector2(REALM.width, REALM.height) },
       uCenter: { value: new THREE.Vector2(door.x, door.y) },
       uRadius: { value: new THREE.Vector2(door.h * 0.42, door.h * 0.5) },
+      uHueA: { value: new THREE.Vector3(...hue[0]) },
+      uHueB: { value: new THREE.Vector3(...hue[1]) },
+      uHueC: { value: new THREE.Vector3(...hue[2]) },
     },
     transparent: true,
     blending: THREE.AdditiveBlending,

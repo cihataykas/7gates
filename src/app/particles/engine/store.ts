@@ -9,7 +9,20 @@ export type MorphRequest =
   // (so a sprite can turn into its own particles) instead of flying in.
   // `live` keeps the points array bound: whoever made it may move its points every frame (see live-shape.ts), and
   // particles are laid out in the points' own order, so later points draw on top.
-  | { kind: 'points'; points: Float32Array; pointSize: number; teleport?: boolean; jitter?: number; live?: boolean };
+  // `free` (live shapes only) lets the points from `from` on fly like an ordinary shape instead of following: they
+  // get `share` of the shape's particles, which spring after their points with a swirl (`swirl`, as any new shape
+  // gets) at their own `pointSize` and `jitter`; the points before keep the rest and follow exactly.
+  | {
+      kind: 'points';
+      points: Float32Array;
+      pointSize: number;
+      teleport?: boolean;
+      jitter?: number;
+      live?: boolean;
+      free?: FreePart;
+    };
+
+export type FreePart = { from: number; share: number; pointSize: number; jitter: number; swirl: number };
 
 export type Phase = 'forming' | 'settled';
 

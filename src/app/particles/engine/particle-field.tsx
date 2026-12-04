@@ -113,6 +113,7 @@ function createSimulation(gl: THREE.WebGLRenderer, size: number, halfFloat: bool
       uCol: { value: null },
       uTarget: { value: target },
       uSize: { value: 1.8 },
+      uFreeSize: { value: 1.8 },
       uDpr: { value: 1 },
       uSettle: { value: 0 },
       uSettleAlpha: { value: 0.3 },
@@ -178,6 +179,7 @@ export default function ParticleField({ size, halfFloat, reduced, look, renderOr
   const live = useRef<LiveTargets | null>(null);
   const burst = useRef(0);
   const pointSize = useRef(1.8);
+  const freeSize = useRef(1.8);
   const builtVersion = useRef(-1);
   const lookRef = useRef(look);
   lookRef.current = look;
@@ -241,11 +243,13 @@ export default function ParticleField({ size, halfFloat, reduced, look, renderOr
         if (built.media) cu.uMediaRect.value.set(...built.media.rect);
 
         pointSize.current = built.pointSize;
+        freeSize.current = built.freeSize;
         sim.material.uniforms.uSettleAlpha.value = built.crystallize && lookRef.current.crystallize ? 0.3 : 1;
         if (builtVersion.current !== stage.version) {
           builtVersion.current = stage.version;
-          // A swirl as particles leave for a new shape; only a breath of it for live shapes, which re-form at once.
-          burst.current = reduced ? 0 : built.live ? 0.1 : 1;
+          // A swirl as particles leave for a new shape; only a breath of it for live shapes, which re-form at once
+          // (their following particles never swirl; a free part's do).
+          burst.current = reduced ? 0 : built.swirl;
         }
         if (useParticles.getState().phase === 'forming') {
           timer = window.setTimeout(() => useParticles.getState().setPhase(stage.version, 'settled'), reduced ? 0 : SETTLE_MS);
@@ -301,11 +305,10 @@ export default function ParticleField({ size, halfFloat, reduced, look, renderOr
     // A live shape moved its points: re-aim each particle at its point; they follow it closely (see uFollow).
     const shape = live.current;
     if (shape && liveShape.dirty) {
-      const { points, used, jitter } = shape;
-      const n = points.length / 6;
+      const { points, used, jitter, map } = shape;
       const td = sim.targetData;
       for (let i = 0; i < used; i++) {
-        const j = Math.floor((i * n) / used) * 6;
+        const j = map[i] * 6;
         td[i * 4] = points[j] + jitter[i * 2];
         td[i * 4 + 1] = points[j + 1] + jitter[i * 2 + 1];
       }
@@ -313,7 +316,7 @@ export default function ParticleField({ size, halfFloat, reduced, look, renderOr
       if (liveShape.colors) {
         const tc = sim.targetColorData;
         for (let i = 0; i < used; i++) {
-          const j = Math.floor((i * n) / used) * 6;
+          const j = map[i] * 6;
           tc[i * 4] = points[j + 2];
           tc[i * 4 + 1] = points[j + 3];
           tc[i * 4 + 2] = points[j + 4];
@@ -338,6 +341,7 @@ export default function ParticleField({ size, halfFloat, reduced, look, renderOr
     const settled = useParticles.getState().phase === 'settled' ? 1 : 0;
     mu.uSettle.value += (settled - mu.uSettle.value) * (1 - Math.pow(0.93, step));
     mu.uSize.value += (pointSize.current - mu.uSize.value) * (1 - Math.pow(0.9, step));
+    mu.uFreeSize.value += (freeSize.current - mu.uFreeSize.value) * (1 - Math.pow(0.9, step));
     mu.uDpr.value = renderScale.value || state.viewport.dpr;
 
     sim.gpu.compute();

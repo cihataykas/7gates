@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import PixelIcon from './pixel-icon';
 import { REALMS } from './scene/content';
-import { controls, floatLabel } from './scene/controls';
-import { isIsland, useRealm } from './scene/realm-store';
+import { controls, floatLabel, isTouch } from './scene/controls';
+import { isGateWorld, isIsland, useRealm } from './scene/realm-store';
+import { WORLDS } from './scene/worlds';
 import { REALM } from './scene/realms.generated';
 import { bookUi } from './scene/spellbook';
 
@@ -76,21 +77,33 @@ export function ExhibitCard() {
   );
 }
 
+// Prompts worded for fingers on a touch screen (known only once on the page).
+function useTouch() {
+  const [touch, setTouch] = useState(false);
+  useEffect(() => setTouch(isTouch()), []);
+  return touch;
+}
+
 export function RealmBar() {
+  const touch = useTouch();
   const realm = useRealm((s) => s.realm);
   const crossing = useRealm((s) => s.crossing);
   const bookOpen = useRealm((s) => s.book.open);
   const setBook = useRealm((s) => s.setBook);
   if (realm === 'world') return null;
   const island = isIsland(realm) ? REALMS[realm] : null;
-  const name = island ? [island.name, island.chapter].filter(Boolean).join(' · ') : 'The Quantum Plane';
+  const name = island
+    ? [island.name, island.chapter].filter(Boolean).join(' · ')
+    : isGateWorld(realm)
+      ? WORLDS[realm].name
+      : 'The Quantum Plane';
   return (
     <div className="realm-bar" data-hidden={String(!!crossing)}>
       {bookOpen ? (
         <>
-          <span className="realm-hint">← → turn the pages · click a link to follow it</span>
+          <span className="realm-hint">{touch ? 'tap the arrows to turn the pages · tap a link to follow it' : '← → turn the pages · click a link to follow it'}</span>
           <button type="button" className="realm-button" onClick={() => setBook(false)}>
-            <kbd>Esc</kbd> close the book
+            {!touch && <kbd>Esc</kbd>} close the book
           </button>
         </>
       ) : (
@@ -98,7 +111,7 @@ export function RealmBar() {
           <span className="realm-name">{name}</span>
           {isIsland(realm) && (
             <span className="realm-hint">
-              <kbd>Space</kbd> become light · fly off any edge to leave
+              <kbd>{touch ? 'double tap' : 'Space'}</kbd> become light · fly off any edge to leave
             </span>
           )}
           <button
@@ -109,7 +122,7 @@ export function RealmBar() {
               e.currentTarget.blur();
             }}
           >
-            <kbd>Esc</kbd> {island ? 'back to the sky' : 'back through the gate'}
+            {!touch && <kbd>Esc</kbd>} {island ? 'back to the sky' : 'back through the gate'}
           </button>
         </>
       )}

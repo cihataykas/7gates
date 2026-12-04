@@ -44,62 +44,45 @@ const OBSERVE = { pointer: 150, walker: 240 }; // realm px within which the sage
 // the realm far off and not yet made. The light broke up in the dark on the way; its motes gather again in the gate
 // as the ring forms (`form`). The view flies on in (`from` is how far off it starts), easing to rest over
 // `fly` seconds while the realm unfolds out of the gate around the light; then the light glides out of the ring
-// (from `glideAt`, for `glideFor`) and he stands up where it comes down. The sage forms once he is here.
-const ARRIVE = { fly: 2.6, from: 0.18, form: 0.55, glideAt: 1.35, glideFor: 1.15, sage: 0.45 };
+// (from `glideAt`, for `glideFor`) and he stands up where it comes down. The sage is there from the start, brightening
+// as the realm forms around him.
+const ARRIVE = { fly: 2.6, from: 0.18, form: 0.55, glideAt: 1.35, glideFor: 1.15 };
 // Going home the way he came in (the moon gate's door on the island side): at the ring his body pours into its
 // light, the view dives after it into the dark, and his light breaks into motes there; the crossing waits for them.
 const DOOR = { dive: 1.5, burst: 1.05 };
-const EXIT_POINTS = 2400; // his share of the live shape while he goes (as many as the orb has)
+// The field draws one shape at a time, so the sage and the wanderer's light share one live shape from the first
+// frame: the sage's points first (his particles follow them exactly), then the light's (as many as the orb has),
+// whose particles fly like any shape's, with the swirl, so his light comes and goes as it does on the island.
+// The light's share of the particles; while he walks as himself its points are dark.
+const LIGHT_POINTS = 2400;
+const LIGHT_SHARE = 0.5;
+type Light = { points: Float32Array; sage: number; base: Float32Array };
 
-// Fills his part of the exit shape (after the sage's, which is copied as placed), relative to the sage's feet `S`:
-// his body around his feet `F` (scaled by the view's zoom since it was made), drawn into the orb at `C`
-// (`gather`, 0..1), then flung out into fading motes (`scatter`, 0..1). Screen units, y up.
-type Exit = { points: Float32Array; sage: number; sil: Float32Array; orb: Float32Array; burst: Float32Array };
-function placeExit(
-  s: { exit: Exit | null },
-  sagePts: Float32Array,
-  S: { x: number; y: number },
-  F: { x: number; y: number },
-  C: { x: number; y: number },
-  zoom: number,
-  gather: number,
-  scatter: number,
-) {
-  const e = s.exit;
-  if (!e) return;
-  const out = e.points;
-  for (let i = 0; i < e.sage; i++) {
-    out[i * 6] = sagePts[i * 6];
-    out[i * 6 + 1] = sagePts[i * 6 + 1];
-  }
-  const nSil = e.sil.length / 6;
-  for (let j = 0; j < EXIT_POINTS; j++) {
-    const a = (j % nSil) * 6;
-    const o = j * 6;
-    const q = (e.sage + j) * 6;
-    let x = F.x + e.sil[a] * zoom + (C.x + e.orb[o] - F.x - e.sil[a] * zoom) * gather;
-    let y = F.y + e.sil[a + 1] * zoom + (C.y + e.orb[o + 1] - F.y - e.sil[a + 1] * zoom) * gather;
-    let r = e.sil[a + 2] + (e.orb[o + 2] - e.sil[a + 2]) * gather;
-    let g = e.sil[a + 3] + (e.orb[o + 3] - e.sil[a + 3]) * gather;
-    let b = e.sil[a + 4] + (e.orb[o + 4] - e.sil[a + 4]) * gather;
-    let al = 1;
-    if (scatter > 0) {
-      x += (C.x + e.burst[o] - x) * scatter;
-      y += (C.y + e.burst[o + 1] - y) * scatter;
-      r += (e.burst[o + 2] - r) * scatter;
-      g += (e.burst[o + 3] - g) * scatter;
-      b += (e.burst[o + 4] - b) * scatter;
-      al += (e.burst[o + 5] - al) * scatter;
-    }
-    out[q] = x - S.x;
-    out[q + 1] = y - S.y;
-    out[q + 2] = r;
-    out[q + 3] = g;
-    out[q + 4] = b;
-    out[q + 5] = al;
+// Fills the shared shape for this frame, relative to the sage's feet `S` (the shape's offset): the sage as placed,
+// his alpha times `sageAlpha`, and the light's current form (`base`, cycled to fill its share) around `C`.
+function placeLight(l: Light, sagePts: Float32Array, S: { x: number; y: number }, C: { x: number; y: number }, sageAlpha: number) {
+  const out = l.points;
+  out.set(sagePts.subarray(0, l.sage * 6));
+  if (sageAlpha < 1) for (let i = 0; i < l.sage; i++) out[i * 6 + 5] *= sageAlpha;
+  const nBase = l.base.length / 6;
+  for (let j = 0; j < LIGHT_POINTS; j++) {
+    const a = (j % nBase) * 6;
+    const q = (l.sage + j) * 6;
+    out[q] = C.x + l.base[a] - S.x;
+    out[q + 1] = C.y + l.base[a + 1] - S.y;
+    out[q + 2] = l.base[a + 2];
+    out[q + 3] = l.base[a + 3];
+    out[q + 4] = l.base[a + 4];
+    out[q + 5] = l.base[a + 5];
   }
   liveShape.dirty = true;
 }
+// The light's points, dark (where they are, fading out).
+const darken = (pts: Float32Array) => {
+  const out = pts.slice();
+  for (let i = 5; i < out.length; i += 6) out[i] = 0;
+  return out;
+};
 // On foot within this many realm px, E reads the sage's book (from where he stands before him) or goes home (the
 // ring's foot).
 const INTERACT = { sage: 140, ring: 100 };
@@ -187,6 +170,23 @@ export default function QuantumRealm() {
     const shape = sageShape();
     return { shape, points: sagePoints(shape, false), collapsed: false };
   }, []);
+  const light = useMemo<Light>(() => {
+    const n = sage.points.length / 6;
+    return { points: new Float32Array((n + LIGHT_POINTS) * 6), sage: n, base: new Float32Array(6) };
+  }, [sage]);
+  // (Re)forms the shared shape: the light takes the form now in `light.base`, at its own size, jitter and swirl.
+  const formLight = (pointSize: number, jitter: number, swirl: number, teleport = false) => {
+    morphPoints({
+      kind: 'points',
+      points: light.points,
+      pointSize: 1.5,
+      jitter: 0.7,
+      live: true,
+      teleport,
+      free: { from: light.sage, share: LIGHT_SHARE, pointSize, jitter, swirl },
+    });
+    liveShape.colors = true;
+  };
 
   useEffect(() => {
     pixelLook.extra = true;
@@ -211,23 +211,23 @@ export default function QuantumRealm() {
     mode: 'arrive' as Mode,
     collapse: 0,
     cursor: '',
+    // He has stood up (the sage can be spoken to).
     formed: false,
-    // Came in through the gate (the dive on the island side); the light's way out of the ring and when the sage forms.
+    // Came in through the gate (the dive on the island side); the light's way out of the ring.
     seeded: false,
     came: false,
     modeAt: 0,
     orb: { x: RING.x, y: RING.y },
     grown: false,
-    sageAt: 0,
     flash: 0,
     // The way home: when he went into the ring (-1: not yet), when his light broke up, and the frame time.
     doorAt: -1,
     burst: false,
     burstAt: 0,
     now: 0,
-    // The particles while he goes: the sage's and his own in one live shape (the field draws one shape at a time),
-    // his walking from his body to the orb to its motes. `sil` is his body around his feet, at zoom 1.
-    exit: null as null | { points: Float32Array; sage: number; sil: Float32Array; orb: Float32Array; burst: Float32Array },
+    // Where the light's points are centered (screen units).
+    lightAt: { x: 0, y: 0 },
+    needsForm: false,
   });
   // The ring's dark on the way home, over the whole frame.
   const shade = useRef<THREE.Mesh>(null);
@@ -248,22 +248,11 @@ export default function QuantumRealm() {
       if (!v || s.mode !== 'leaving') return;
       w.path = [];
       w.face('up');
-      // His light joins the sage's in one live shape around the sage's feet (sized for this frame; the sage keeps
-      // whichever form he has until the crossing).
-      const scale = fitScale(size);
-      const sageN = s.formed ? sage.points.length / 6 : 0;
-      const points = new Float32Array((sageN + EXIT_POINTS) * 6);
-      if (sageN) points.set(sage.points);
-      s.exit = {
-        points,
-        sage: sageN,
-        sil: silhouette(sheet, 'up', 0, scale * HERO_SCALE),
-        orb: orbPoints(scale * 0.35),
-        burst: burstPoints(scale * 0.35),
-      };
-      placeExit(s, sage.points, realmToScreen(SAGE_AT, v), realmToScreen(w.pos, v), realmToScreen(w.pos, v), 1, 0, 0);
-      morphPoints({ kind: 'points', points, pointSize: 1.6, teleport: true, jitter: 0.4, live: true });
-      liveShape.colors = true;
+      // His body turns into its particles where he stands (the sage keeps whichever form he has until the crossing).
+      light.base = silhouette(sheet, 'up', 0, fitScale(size) * HERO_SCALE);
+      s.lightAt = realmToScreen(w.pos, v);
+      placeLight(light, sage.points, realmToScreen(SAGE_AT, v), s.lightAt, 1);
+      formLight(1.6, 0.4, 1, true);
       s.mode = 'door';
       s.modeAt = s.doorAt = s.now;
       s.burst = false;
@@ -294,6 +283,11 @@ export default function QuantumRealm() {
         s.modeAt = t;
         sfx.quantumArrive(ARRIVE.fly);
       }
+      // The sage is here from the first frame; the light's motes are still out in the dark, unlit (as the dive on the
+      // island side left them), around the ring.
+      light.base = burstPoints(fitScale(size) * 0.35);
+      s.lightAt = realmToScreen(RING, v);
+      s.needsForm = true;
     }
     const scale = fitScale(size);
     const fly = s.came ? easeOutCubic(clamp01(t / ARRIVE.fly)) : 1;
@@ -322,50 +316,55 @@ export default function QuantumRealm() {
     if (s.mode === 'enter') {
       if (!s.grown && t > ARRIVE.form) {
         s.grown = true;
-        morphPoints({ kind: 'points', points: orbPoints(scale), pointSize: 1.8, jitter: 0 });
+        light.base = orbPoints(scale);
+        formLight(1.8, 0, 1);
       }
       const k = easeInOut(clamp01((t - ARRIVE.glideAt) / ARRIVE.glideFor));
       const spot = { x: ARRIVE_AT.x, y: ARRIVE_AT.y - BODY_CENTER * HERO_SCALE };
       s.orb.x = RING.x + (spot.x - RING.x) * k;
       s.orb.y = RING.y + (spot.y - RING.y) * k - Math.sin(Math.PI * k) * 50;
-      const c = realmToScreen(s.orb, v);
-      shapeOffset.x = c.x;
-      shapeOffset.y = c.y;
+      s.lightAt = realmToScreen(s.orb, v);
       if (k >= 1) {
         w.pos = { ...ARRIVE_AT };
         w.face('up');
-        const f = realmToScreen(w.pos, v);
-        shapeOffset.x = f.x;
-        shapeOffset.y = f.y;
-        morphPoints({ kind: 'points', points: silhouette(sheet, 'up', 0, scale * HERO_SCALE), pointSize: 1.6, jitter: 0.4 });
+        s.lightAt = realmToScreen(w.pos, v);
+        light.base = silhouette(sheet, 'up', 0, scale * HERO_SCALE);
+        formLight(1.6, 0.4, 1);
         s.mode = 'condense';
         s.modeAt = t;
         s.flash = 0.8;
       }
     }
+    if (s.mode === 'condense') s.lightAt = realmToScreen(w.pos, v);
     if (s.mode === 'condense' && t - s.modeAt >= ORB.condense) {
-      morphPoints({ kind: 'idle' });
+      // He stands up; his particles go out where they are.
+      light.base = darken(light.base);
       feetFx.puff(...realmLocal(w.pos.x, w.pos.y), 12, HERO_SCALE, 1.4);
       s.flash = Math.max(s.flash, 0.4);
       s.mode = 'walk';
-      s.sageAt = t + ARRIVE.sage;
+      s.formed = true;
     }
     // Into the ring: his particles stream into the middle of its light; as the dark comes down they break into motes
     // that scatter and go out with it, and then he is through.
     if (s.mode === 'door') {
+      // His particles stream into the middle of the ring's light (as they do into the moon gate's dark going in).
+      if (t - s.modeAt >= ORB.gather && t - s.modeAt - dt < ORB.gather) {
+        light.base = orbPoints(scale * 0.35);
+        formLight(1.4, 0, 1);
+      }
+      // As the dark comes down the light breaks into small motes that scatter and go out with it.
       if (!s.burst && dz > 0.15) {
         s.burst = true;
         s.burstAt = t;
+        light.base = burstPoints(scale * 0.35);
+        formLight(1, 0.6, 1);
         sfx.quantumBurst();
       }
       const k = easeInOut(clamp01((t - s.modeAt) / (DOOR.dive * 0.6)));
       const from = { x: w.pos.x, y: w.pos.y - BODY_CENTER * HERO_SCALE * 0.5 };
       s.orb.x = from.x + (RING.x - from.x) * k;
       s.orb.y = from.y + (RING.y - from.y) * k;
-      const gather = easeInOut(clamp01((t - s.modeAt - ORB.gather) / 0.45));
-      const scatter = s.burst ? easeOutCubic(clamp01((t - s.burstAt) / 0.9)) : 0;
-      placeSage(sage.points, sage.shape, t, s.collapse, scale * zoom * SAGE_SCALE);
-      placeExit(s, sage.points, realmToScreen(SAGE_AT, v), realmToScreen(w.pos, v), realmToScreen(s.orb, v), zoom, gather, scatter);
+      if (t > s.modeAt) s.lightAt = realmToScreen(s.orb, v);
       if (dz >= 1 && s.burst && t - s.burstAt >= DOOR.burst && !crossing)
         useRealm.getState().cross('moongate', realmToScreen({ x: RING.x, y: RING.y }, v), 'seamless');
     }
@@ -374,19 +373,7 @@ export default function QuantumRealm() {
       w.pos = { ...RING_FOOT };
       w.walkRoute([ARRIVE_AT], () => w.face('up'));
       s.mode = 'walk';
-    }
-
-    // The sage forms once the visitor is here: particles fly in and take his shape (and its ghosts).
-    if (s.mode !== 'door') placeSage(sage.points, sage.shape, t, s.collapse, scale * SAGE_SCALE);
-    if (!s.formed && s.mode !== 'enter' && s.mode !== 'condense' && s.mode !== 'door' && t >= s.sageAt) {
       s.formed = true;
-      morphPoints({ kind: 'points', points: sage.points, pointSize: 1.5, jitter: 0.7, live: true });
-    }
-    if (s.formed || s.mode === 'door') {
-      const feet = realmToScreen(SAGE_AT, v);
-      shapeOffset.x = feet.x;
-      shapeOffset.y = feet.y;
-      liveShape.dirty = true;
     }
 
     const at = p.inside ? screenToRealm(p.x, p.y, v) : null;
@@ -403,18 +390,20 @@ export default function QuantumRealm() {
     const observed = pointerNear || walkerNear || book.open || (!!dialog && dialog.speaker === 'The Sage');
     s.collapse = approach(s.collapse, observed ? 1 : 0, observed ? 0.12 : 0.35, delta);
     soundState.observed = s.collapse > 0.6;
-    if (s.mode === 'door') {
-      // Going: the sage keeps the form he has.
-    } else if (!sage.collapsed && s.collapse > 0.82) {
-      sage.collapsed = true;
-      sage.points = sagePoints(sage.shape, true);
-      placeSage(sage.points, sage.shape, t, s.collapse, scale * SAGE_SCALE);
-      if (s.formed) morphPoints({ kind: 'points', points: sage.points, pointSize: 1.5, jitter: 0.7, live: true });
-    } else if (sage.collapsed && s.collapse < 0.45) {
-      sage.collapsed = false;
-      sage.points = sagePoints(sage.shape, false);
-      placeSage(sage.points, sage.shape, t, s.collapse, scale * SAGE_SCALE);
-      if (s.formed) morphPoints({ kind: 'points', points: sage.points, pointSize: 1.5, jitter: 0.7, live: true });
+    // Observed he takes on his real colors (the particles ease into them); going, he keeps the form he has.
+    if (s.mode !== 'door' && sage.collapsed !== s.collapse > 0.82 && (s.collapse > 0.82 || s.collapse < 0.45)) {
+      sage.collapsed = s.collapse > 0.82;
+      sage.points = sagePoints(sage.shape, sage.collapsed);
+    }
+    // The sage (and the realm's light) for this frame, sized with the view.
+    placeSage(sage.points, sage.shape, t, s.collapse, scale * zoom * SAGE_SCALE);
+    const feet = realmToScreen(SAGE_AT, v);
+    shapeOffset.x = feet.x;
+    shapeOffset.y = feet.y;
+    placeLight(light, sage.points, feet, s.lightAt, reveal * reveal * (3 - 2 * reveal));
+    if (s.needsForm) {
+      s.needsForm = false;
+      formLight(1.8, 0.6, 0, true);
     }
 
 
