@@ -338,7 +338,9 @@ body:has(.world-page) .toolbar {
         0 0 0 4px #2b1f4a,
         0 0 0 8px #d9a640,
         0 0 0 12px #2b1f4a;
-      animation: chat-in 0.25s steps(3) both;
+      // Opens like the name prompt, smooth and rising into place; it leaves as dust (snap.ts), from chat-ui.tsx.
+      animation: chat-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+      will-change: opacity, transform;
 
       input {
         flex: 1;
@@ -386,6 +388,9 @@ body:has(.world-page) .toolbar {
       cursor: pointer;
       text-shadow: 0 3px 0 #2b1f4a;
       transition: opacity 0.2s steps(2);
+      // As tall as the open line, so the log above does not jump when it opens or closes; back once the dust has gone.
+      min-height: 72px;
+      animation: chat-open-in 0.5s ease-out 0.45s backwards;
 
       &:hover,
       &:focus-visible {
@@ -441,11 +446,17 @@ body:has(.world-page) .toolbar {
   @keyframes chat-in {
     from {
       opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(12px);
     }
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+
+  @keyframes chat-open-in {
+    from {
+      opacity: 0;
     }
   }
 

@@ -56,13 +56,19 @@ function draw(el: Element, ctx: CanvasRenderingContext2D, origin: DOMRect, alpha
     (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = s.letterSpacing === 'normal' ? '0px' : s.letterSpacing;
   };
   if (el instanceof HTMLInputElement) {
+    // Its words, or its placeholder (faint) while empty, where the field puts them.
+    const hint = getComputedStyle(el, '::placeholder');
+    const text = el.value || el.placeholder;
+    ctx.globalAlpha = el.value ? a : a * parseFloat(hint.opacity || '0.4');
     ctx.font = font(style);
     spacing(style);
-    ctx.fillStyle = style.color;
-    ctx.textAlign = 'center';
+    ctx.fillStyle = el.value ? style.color : hint.color || style.color;
     ctx.textBaseline = 'middle';
-    ctx.fillText(el.value, x + r.width / 2, y + r.height / 2);
-    ctx.textAlign = 'start';
+    if (style.textAlign === 'center') {
+      ctx.textAlign = 'center';
+      ctx.fillText(text, x + r.width / 2, y + r.height / 2);
+      ctx.textAlign = 'start';
+    } else ctx.fillText(text, x + parseFloat(style.paddingLeft || '0'), y + r.height / 2);
     return;
   }
   for (const node of Array.from(el.childNodes)) {
@@ -83,7 +89,7 @@ function draw(el: Element, ctx: CanvasRenderingContext2D, origin: DOMRect, alpha
 
 export function disintegrate(el: HTMLElement, pixel: number, host: HTMLElement = document.body): Promise<void> {
   const box = el.getBoundingClientRect();
-  const pad = 8; // the pixel frames reach outside the element's own box
+  const pad = 16; // the pixel frames reach outside the element's own box
   const area = new DOMRect(box.left - pad, box.top - pad, box.width + pad * 2, box.height + pad * 2);
   const w = Math.ceil(area.width);
   const h = Math.ceil(area.height);
@@ -120,15 +126,19 @@ export function disintegrate(el: HTMLElement, pixel: number, host: HTMLElement =
     }
   }
 
+  // The dust is drawn one canvas pixel per art pixel and scaled up, written straight into its pixels: thousands of
+  // grains a frame for next to nothing, each snapped to the art-pixel grid as the world's pixels are.
   const canvas = document.createElement('canvas');
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.round(window.innerWidth * dpr);
-  canvas.height = Math.round(window.innerHeight * dpr);
+  const cw = Math.ceil(window.innerWidth / p);
+  const ch = Math.ceil(window.innerHeight / p);
+  canvas.width = cw;
+  canvas.height = ch;
   Object.assign(canvas.style, {
     position: 'fixed',
-    inset: '0',
-    width: '100vw',
-    height: '100vh',
+    left: '0',
+    top: '0',
+    width: `${cw * p}px`,
+    height: `${ch * p}px`,
     pointerEvents: 'none',
     zIndex: '7',
     imageRendering: 'pixelated',
@@ -136,15 +146,18 @@ export function disintegrate(el: HTMLElement, pixel: number, host: HTMLElement =
   canvas.setAttribute('aria-hidden', 'true');
   host.appendChild(canvas);
   const ctx = canvas.getContext('2d')!;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.imageSmoothingEnabled = false;
+  const image = ctx.createImageData(cw, ch);
+  const pixels = new Uint32Array(image.data.buffer);
+  const little = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+  const pack = (r: number, g: number, b: number, a: number) =>
+    little ? ((a << 24) | (b << 16) | (g << 8) | r) >>> 0 : ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
 
   const end = Math.max(...grains.map((g) => g.at + g.life), 0) + 0.05;
   const start = performance.now();
   return new Promise((resolve) => {
     const frame = () => {
       const t = (performance.now() - start) / 1000;
-      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      pixels.fill(0);
       for (const g of grains) {
         const s = t - g.at;
         let x = g.x;
@@ -165,9 +178,12 @@ export function disintegrate(el: HTMLElement, pixel: number, host: HTMLElement =
           gg += (ASH[1] - gg) * ash;
           b += (ASH[2] - b) * ash;
         }
-        ctx.fillStyle = `rgba(${r | 0},${gg | 0},${b | 0},${alpha})`;
-        ctx.fillRect(Math.round(x), Math.round(y), p, p);
+        const px = Math.round(x / p);
+        const py = Math.round(y / p);
+        if (px < 0 || py < 0 || px >= cw || py >= ch) continue;
+        pixels[py * cw + px] = pack(r | 0, gg | 0, b | 0, (alpha * 255) | 0);
       }
+      ctx.putImageData(image, 0, 0);
       if (t < end) requestAnimationFrame(frame);
       else {
         canvas.remove();

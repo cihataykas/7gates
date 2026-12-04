@@ -9,6 +9,7 @@ import { say, useNet } from './connection';
 import { useMuted } from './mute';
 import { peerTags } from './presence';
 import { SAY_MAX } from './protocol';
+import { disintegrate } from '../snap';
 
 // Talking with the other travelers in the realm. Enter opens a line at the bottom left (Enter again says it, Escape
 // lets it go); what is said floats over its speaker's name for a few seconds and stays in a short log above the
@@ -48,6 +49,7 @@ function Panel() {
   const [text, setText] = useState('');
   const [quiet, setQuiet] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
 
   // Enter, anywhere in the world that is not already a text field, opens the line.
   useEffect(() => {
@@ -74,6 +76,14 @@ function Panel() {
   }, [lines]);
 
   const close = () => {
+    // The line goes to dust as it closes, like the name prompt (only once: closing blurs it, which closes again).
+    const el = form.current;
+    if (el && !el.dataset.dust) {
+      el.dataset.dust = 'true';
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        void disintegrate(el, Math.max(2, Math.round(window.innerHeight / 450)), el.closest('.chat')?.parentElement ?? document.body);
+      }
+    }
     setText('');
     setOpen(false);
     input.current?.blur();
@@ -98,7 +108,7 @@ function Panel() {
         </ol>
       )}
       {open ? (
-        <form className="chat-line" onSubmit={submit} autoComplete="off">
+        <form ref={form} className="chat-line" onSubmit={submit} autoComplete="off">
           <input
             ref={input}
             aria-label="Say something"
