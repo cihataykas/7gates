@@ -1,0 +1,15 @@
+// 7 Gates at 7gates.cihataykas.com: the world's page and what it loads, as plain files (out-7gates/, made by
+// tools/split-7gates.sh from the site's build). Deployed by .github/workflows/deploy.yml with the site; the domain and
+// its DNS record come with the deploy.
+{
+  "name": "seven-gates",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "7gates.cihataykas.com", "custom_domain": true }],
+  "assets": {
+    "directory": "./out-7gates",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

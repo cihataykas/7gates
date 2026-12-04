@@ -11,19 +11,20 @@ const pixel = localFont({
   ],
 });
 
-// The world goes by its own name, at its own address (/7gates; the old /world is sent here by public/_redirects): its
-// tab, its icon (icon.png, apple-icon.png) and its card where a link to it is shared (opengraph-image.png,
+// The world goes by its own name, at its own address (7gates.cihataykas.com): its tab, its icon (icon.png, apple-icon.png) and its card where a link to it is shared (opengraph-image.png,
 // twitter-image.png, all in this folder). Everything else of it lives in ../world.
 const TITLE = '7 Gates';
+// Its own address: served there alone, as index.html (tools/split-7gates.sh, seven-gates.wrangler.jsonc).
+const HOME = 'https://7gates.cihataykas.com/';
 const DESCRIPTION = 'Explore the idle gates between the realities. Cihat Aykaş 2026';
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://cihataykas.com'),
+  metadataBase: new URL(HOME),
   title: TITLE,
   description: DESCRIPTION,
   applicationName: TITLE,
-  alternates: { canonical: '/7gates' },
-  openGraph: { type: 'website', url: '/7gates', siteName: TITLE, title: TITLE, description: DESCRIPTION },
+  alternates: { canonical: HOME },
+  openGraph: { type: 'website', url: HOME, siteName: TITLE, title: TITLE, description: DESCRIPTION },
   twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION },
   // Added to an iPhone's home screen, the world opens with no browser bars (Safari there has no fullscreen for pages).
   appleWebApp: { capable: true, title: TITLE, statusBarStyle: 'black-translucent' },

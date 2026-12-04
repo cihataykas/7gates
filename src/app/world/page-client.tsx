@@ -20,7 +20,8 @@ import { THIN_FRAME } from './scene/sprites.generated';
 const WorldScene = dynamic(() => import('./world-scene'), { ssr: false });
 
 const LINKS = [
-  { href: '/', label: 'Lab', icon: '/world/icons/lab.svg', external: false },
+  // The full address: on 7gates.cihataykas.com, "/" is the world itself.
+  { href: 'https://cihataykas.com/', label: 'Lab', icon: '/world/icons/lab.svg', external: false },
   { href: 'https://github.com/cihataykas', label: 'GitHub', icon: '/github.svg', external: true },
   { href: 'https://www.linkedin.com/in/mustafacihataykas', label: 'LinkedIn', icon: '/linkedin.svg', external: true },
 ];
