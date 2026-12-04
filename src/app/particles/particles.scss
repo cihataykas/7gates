@@ -1,0 +1,192 @@
+$bg: #07080b;
+$ink: #ecebf5;
+
+.particles-page {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: $bg;
+  color: $ink;
+
+  .particles-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+
+    canvas {
+      position: absolute;
+      z-index: 0;
+    }
+  }
+}
+
+body:has(.particles-page) .toolbar {
+  z-index: 4;
+  filter: invert(1);
+}
+
+.stage-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 120px;
+  pointer-events: none;
+}
+
+// Crystallized content stays invisible while particles form, then fades in.
+// The cursor cuts a soft hole in it so the particles underneath show through.
+.stage-crystal {
+  --mx: -999px;
+  --my: -999px;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+  -webkit-mask-image: radial-gradient(circle 110px at var(--mx) var(--my), transparent 35%, #000 100%);
+  mask-image: radial-gradient(circle 110px at var(--mx) var(--my), transparent 35%, #000 100%);
+
+  [data-phase='settled'] & {
+    opacity: 1;
+  }
+}
+
+.stage-text {
+  margin: 0;
+  padding: 0;
+  font-size: clamp(56px, 11vw, 184px);
+  font-weight: 600;
+  // Room for descenders and cedillas: background-clip only paints inside the box.
+  line-height: 1.25;
+  white-space: nowrap;
+  background: linear-gradient(90deg, rgb(181 166 255), rgb(125 230 242));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.stage-media {
+  height: min(58vh, 560px);
+  border-radius: 28px;
+  overflow: hidden;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.stage-caption {
+  margin: 28px 0 0;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  color: rgba($ink, 0.55);
+  opacity: 0;
+  transition: opacity 0.9s ease 0.2s;
+
+  [data-phase='settled'] & {
+    opacity: 1;
+  }
+}
+
+.ask-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 32px;
+  z-index: 3;
+  width: min(640px, calc(100% - 32px));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+}
+
+.ask-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+
+  button {
+    padding: 6px 14px;
+    border: 1px solid rgba($ink, 0.14);
+    border-radius: 999px;
+    background: rgba($ink, 0.03);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+
+    &:hover {
+      border-color: rgba($ink, 0.3);
+    }
+
+    &[aria-pressed='true'] {
+      background: rgba($ink, 0.12);
+      border-color: rgba($ink, 0.35);
+    }
+  }
+}
+
+.ask-form {
+  display: flex;
+  align-items: center;
+  padding: 6px 6px 6px 18px;
+  border: 1px solid rgba($ink, 0.14);
+  border-radius: 16px;
+  background: rgba($bg, 0.55);
+  backdrop-filter: blur(14px);
+
+  &:focus-within {
+    border-color: rgba($ink, 0.35);
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 15px;
+
+    &::placeholder {
+      color: rgba($ink, 0.4);
+    }
+  }
+
+  button {
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: 12px;
+    background: rgba($ink, 0.1);
+    font-size: 18px;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba($ink, 0.18);
+    }
+  }
+}
+
+.ask-error {
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
+  color: #ff9b9b;
+}
+
+.ask-call {
+  font-size: 12px;
+  text-align: center;
+  color: rgba($ink, 0.4);
+}

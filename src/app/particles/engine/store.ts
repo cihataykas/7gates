@@ -1,0 +1,40 @@
+import { create } from 'zustand';
+
+export type MorphRequest =
+  | { kind: 'idle' }
+  | { kind: 'text'; value: string; caption?: string }
+  | { kind: 'image'; src: string; aspect: number; alt: string; caption?: string }
+  | { kind: 'video'; src: string; aspect: number; caption?: string }
+  // Raw points [x, y, r, g, b, a] in world units around `shapeOffset`. `teleport` snaps particles onto them at once
+  // (so a sprite can turn into its own particles) instead of flying in.
+  // `live` keeps the points array bound: whoever made it may move its points every frame (see live-shape.ts), and
+  // particles are laid out in the points' own order, so later points draw on top.
+  | { kind: 'points'; points: Float32Array; pointSize: number; teleport?: boolean; jitter?: number; live?: boolean };
+
+export type Phase = 'forming' | 'settled';
+
+type Stage = { version: number; el: HTMLElement | null };
+
+type ParticleState = {
+  request: MorphRequest;
+  version: number;
+  phase: Phase;
+  stage: Stage | null;
+  morph: (request: MorphRequest) => void;
+  setStage: (version: number, el: HTMLElement | null) => void;
+  setPhase: (version: number, phase: Phase) => void;
+};
+
+export const useParticles = create<ParticleState>()((set, get) => ({
+  request: { kind: 'idle' },
+  version: 0,
+  phase: 'forming',
+  stage: null,
+  morph: (request) => set((s) => ({ request, version: s.version + 1, phase: 'forming', stage: null })),
+  setStage: (version, el) => {
+    if (get().version === version) set({ stage: { version, el } });
+  },
+  setPhase: (version, phase) => {
+    if (get().version === version) set({ phase });
+  },
+}));

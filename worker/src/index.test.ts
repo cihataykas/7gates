@@ -1,0 +1,139 @@
+import { exports } from 'cloudflare:workers';
+import { describe, expect, it } from 'vitest';
+import type { NetState, ServerMessage } from '../../src/app/world/net/protocol';
+
+const origin = 'http://localhost:3001';
+const worker = exports as unknown as { default: { fetch(request: Request): Promise<Response> } };
+
+let keys = 0;
+const newKey = () => `test-key-${String(++keys).padStart(8, '0')}-abcdef`;
+
+type Client = { ws: WebSocket; inbox: ServerMessage[]; next(t: ServerMessage['t']): Promise<ServerMessage> };
+
+async function connect(name: string, key = newKey()): Promise<Client> {
+  const response = await worker.default.fetch(
+    new Request(`https://world.test/v1/world?v=1&name=${encodeURIComponent(name)}&key=${key}`, {
+      headers: { Origin: origin, Upgrade: 'websocket' },
+    }),
+  );
+  expect(response.status).toBe(101);
+  const ws = response.webSocket!;
+  const inbox: ServerMessage[] = [];
+  const waiting: { t: string; resolve: (m: ServerMessage) => void }[] = [];
+  ws.addEventListener('message', (e) => {
+    const m = JSON.parse(e.data as string) as ServerMessage;
+    const i = waiting.findIndex((w) => w.t === m.t);
+    if (i >= 0) waiting.splice(i, 1)[0].resolve(m);
+    else inbox.push(m);
+  });
+  ws.accept();
+  const next = (t: ServerMessage['t']) => {
+    const i = inbox.findIndex((m) => m.t === t);
+    if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
+    return new Promise<ServerMessage>((resolve, reject) => {
+      waiting.push({ t, resolve });
+      setTimeout(() => reject(new Error(`no ${t}`)), 2000);
+    });
+  };
+  return { ws, inbox, next };
+}
+
+const at = (r: NetState['r'], x = 10, y = 20): NetState => ({ r, x, y, d: 'down', m: 'walk', f: -1 });
+const say = (c: Client, s: NetState) => c.ws.send(JSON.stringify({ t: 'state', s }));
+const settle = () => new Promise((r) => setTimeout(r, 50));
+
+describe('world presence worker', () => {
+  it('rejects other origins and plain requests', async () => {
+    const foreign = await worker.default.fetch(
+      new Request('https://world.test/v1/world?v=1&name=Ali&key=' + newKey(), { headers: { Origin: 'https://evil.example', Upgrade: 'websocket' } }),
+    );
+    expect(foreign.status).toBe(403);
+    const plain = await worker.default.fetch(new Request('https://world.test/v1/world?v=1&name=Ali&key=' + newKey(), { headers: { Origin: origin } }));
+    expect(plain.status).toBe(426);
+  });
+
+  it('welcomes a visitor and keeps names unique', async () => {
+    const a = await connect('Ada');
+    const welcome = await a.next('welcome');
+    expect(welcome).toMatchObject({ t: 'welcome', name: 'Ada' });
+    const b = await connect('ada');
+    expect(await b.next('welcome')).toMatchObject({ name: 'ada 2' });
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it('shows visitors to each other only within a realm', async () => {
+    const a = await connect('Kemal');
+    const b = await connect('Leyla');
+    const c = await connect('Mert');
+    const ids = await Promise.all([a, b, c].map(async (x) => ((await x.next('welcome')) as { id: string }).id));
+
+    say(a, at('fountain'));
+    expect(await a.next('peers')).toMatchObject({ peers: [] });
+    say(b, at('fountain', 50, 60));
+    expect(await a.next('join')).toMatchObject({ peer: { id: ids[1], name: 'Leyla' } });
+    expect(await b.next('peers')).toMatchObject({ peers: [{ id: ids[0], s: { x: 10, y: 20 } }] });
+    say(c, at('pier'));
+    await c.next('peers');
+
+    say(b, at('fountain', 70, 80));
+    expect(await a.next('state')).toMatchObject({ id: ids[1], s: { x: 70, y: 80 } });
+    await settle();
+    expect(c.inbox.some((m) => m.t === 'state' || m.t === 'join')).toBe(false);
+
+    // Crossing over: the old realm sees them go, the new one sees them come.
+    say(b, at('pier'));
+    expect(await a.next('gone')).toMatchObject({ id: ids[1] });
+    expect(await c.next('join')).toMatchObject({ peer: { id: ids[1] } });
+
+    b.ws.close();
+    expect(await c.next('gone')).toMatchObject({ id: ids[1] });
+    a.ws.close();
+    c.ws.close();
+  });
+
+  it('lets a reconnect take over without a ghost', async () => {
+    const key = newKey();
+    const a = await connect('Selin', key);
+    await a.next('welcome');
+    const watcher = await connect('Deniz');
+    await watcher.next('welcome');
+    say(a, at('meadow'));
+    say(watcher, at('meadow'));
+    await watcher.next('peers');
+    const again = await connect('Selin', key);
+    expect(await again.next('welcome')).toMatchObject({ name: 'Selin' });
+    expect(await watcher.next('gone')).toBeTruthy();
+    say(again, at('meadow'));
+    expect(await watcher.next('join')).toMatchObject({ peer: { name: 'Selin' } });
+    again.ws.close();
+    watcher.ws.close();
+  });
+});
+
+describe('world chat', () => {
+  it('is heard in the speaker’s realm only, cleaned and paced', async () => {
+    const a = await connect('Nur');
+    const b = await connect('Oya');
+    const c = await connect('Pelin');
+    await Promise.all([a, b, c].map((x) => x.next('welcome')));
+    say(a, at('court'));
+    say(b, at('court'));
+    say(c, at('glade'));
+    await Promise.all([a, b, c].map((x) => x.next('peers')));
+
+    a.ws.send(JSON.stringify({ t: 'say', text: '  merhaba\n‮dünya  ' + 'x'.repeat(200) }));
+    const heard = (await b.next('said')) as { name: string; text: string };
+    expect(heard.name).toBe('Nur');
+    expect(heard.text.startsWith('merhaba dünya')).toBe(true);
+    expect(Array.from(heard.text).length).toBe(120);
+    expect(await a.next('said')).toMatchObject({ name: 'Nur' });
+
+    // Too soon after the last: dropped.
+    a.ws.send(JSON.stringify({ t: 'say', text: 'again' }));
+    await settle();
+    expect(b.inbox.some((m) => m.t === 'said')).toBe(false);
+    expect(c.inbox.some((m) => m.t === 'said')).toBe(false);
+    [a, b, c].forEach((x) => x.ws.close());
+  });
+});

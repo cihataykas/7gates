@@ -1,0 +1,21 @@
+{
+  "name": "cihataykas-world-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.1.13",
+    "@cloudflare/workers-types": "^5.20260920.1",
+    "typescript": "~6.0.2",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.135.0"
+  },
+  "volta": {
+    "node": "22.23.1"
+  }
+}

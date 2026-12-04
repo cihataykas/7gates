@@ -1,0 +1,776 @@
+$ink: #3b2a5c;
+
+body:has(.world-page) .toolbar {
+  display: none;
+}
+
+.world-page {
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .world-frame {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border-style: solid;
+    border-image-repeat: round;
+    image-rendering: pixelated;
+    pointer-events: none;
+  }
+
+  // The cartouche hangs from the top border and holds the nav icons.
+  .world-nav {
+    position: absolute;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+
+    a,
+    .world-sound {
+      display: block;
+      padding: 0;
+      border: 0;
+      background: none;
+      cursor: pointer;
+      color: #f4e4c1;
+      // A one-pixel dark outline in art pixels keeps the icons readable on bright and dark sky alike.
+      filter: drop-shadow(2px 0 0 #2b1f4a) drop-shadow(-2px 0 0 #2b1f4a) drop-shadow(0 2px 0 #2b1f4a)
+        drop-shadow(0 -2px 0 #2b1f4a);
+      line-height: 0;
+      transition: color 0.15s, transform 0.15s steps(2);
+
+      &:hover,
+      &:focus-visible {
+        color: #ffd77a;
+        transform: translateY(-2px);
+      }
+
+      &:focus-visible {
+        outline: 2px solid #ffd77a;
+        outline-offset: 3px;
+      }
+    }
+  }
+
+  .pixel-icon {
+    display: block;
+    background: currentColor;
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+  }
+
+  // RPG dialog: a parchment panel with a stepped pixel border, the speaker on a tab.
+  // The opening (scene/genesis.tsx): while the world is still dark, its frame and links wait.
+  .world-frame,
+  .world-nav {
+    transition: opacity 1.2s steps(6);
+  }
+
+  &[data-genesis='true'] {
+    .world-frame,
+    .world-nav {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  // The opening's prompt (genesis-hint.tsx): pixel words drawn on a canvas that rides beside the pointer.
+  .genesis-hint {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+
+    canvas {
+      position: absolute;
+      left: 0;
+      top: 0;
+      image-rendering: pixelated;
+    }
+
+    .genesis-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  // The name asked before the world begins (name-prompt.tsx): pixel words in the dark, a gold-edged field, and the
+  // same cream button as the key prompts.
+  .name-prompt {
+    position: absolute;
+    z-index: 6;
+    left: 50%;
+    top: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 22px;
+    transform: translate(-50%, -50%);
+    color: #f4e4c1;
+    text-align: center;
+    animation: name-in 0.9s steps(6) both;
+
+    &[data-phase='leaving'] {
+      animation: name-out 0.6s steps(5) both;
+      pointer-events: none;
+    }
+
+    .name-title {
+      font-size: 16px;
+      line-height: 1.6;
+      letter-spacing: 0.08em;
+      opacity: 0.85;
+    }
+
+    .name-field {
+      padding: 2px;
+      background: #0c0818;
+      box-shadow:
+        0 0 0 2px #2b1f4a,
+        0 0 0 4px #d9a640,
+        0 0 0 6px #2b1f4a;
+    }
+
+    input {
+      width: min(260px, 70vw);
+      padding: 8px 12px;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: #ffd77a;
+      caret-color: #ffd77a;
+      font: inherit;
+      font-size: 20px;
+      letter-spacing: 0.06em;
+      text-align: center;
+
+      &::placeholder {
+        color: #f4e4c1;
+        opacity: 0.25;
+      }
+    }
+
+    .name-go {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 3px 4px 3px 10px;
+      border: 0;
+      background: #f4e4c1;
+      color: $ink;
+      font: inherit;
+      font-size: 14px;
+      cursor: pointer;
+      box-shadow:
+        0 0 0 2px #2b1f4a,
+        0 0 0 4px #d9a640,
+        0 0 0 6px #2b1f4a;
+      transition: opacity 0.2s steps(2), transform 0.15s steps(2);
+
+      &:hover:not(:disabled),
+      &:focus-visible {
+        transform: translateY(-2px);
+      }
+
+      &:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+
+      kbd {
+        padding: 1px 4px;
+        background: #2b1f4a;
+        color: #ffd77a;
+        font: inherit;
+      }
+    }
+  }
+
+  @keyframes name-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes name-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  // The visitor's name over their wanderer (name-tag.tsx): cream pixel letters with a one-art-pixel dark outline.
+  .name-tag {
+    position: absolute;
+    z-index: 3;
+    left: 0;
+    top: 0;
+    padding: 0 6px;
+    color: #f4e4c1;
+    font-size: 20px;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    text-shadow:
+      3px 0 0 #2b1f4a,
+      -3px 0 0 #2b1f4a,
+      0 3px 0 #2b1f4a,
+      0 -3px 0 #2b1f4a,
+      3px 3px 0 #2b1f4a,
+      -3px 3px 0 #2b1f4a,
+      3px -3px 0 #2b1f4a,
+      -3px -3px 0 #2b1f4a;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s steps(3);
+    will-change: transform;
+
+    &[data-visible='true'] {
+      opacity: 1;
+    }
+
+    // Other travelers: the same letters in lavender, a little under the visitor's own. A click mutes them (struck
+    // through and dimmed) or brings them back.
+    &--peer {
+      z-index: 2;
+      border: 0;
+      background: none;
+      color: #c9b8f0;
+      font: inherit;
+      font-size: 20px;
+      cursor: pointer;
+
+      &[data-visible='true'] {
+        pointer-events: auto;
+      }
+
+      &:hover {
+        color: #e4dafc;
+      }
+
+      &[data-muted='true'] {
+        text-decoration: line-through 3px #2b1f4a;
+        opacity: 0.5;
+      }
+    }
+  }
+
+  // Talking (net/chat-ui.tsx): a short log at the bottom left in outlined pixel letters over the scene, the line
+  // being typed in the name prompt's gold-edged field, and speech bubbles over the speakers' names.
+  .chat {
+    position: absolute;
+    z-index: 4;
+    left: 32px;
+    bottom: 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    width: min(360px, 62vw);
+    color: #f4e4c1;
+
+    .chat-log {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: 14px;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+      text-shadow:
+        2px 0 0 #2b1f4a,
+        -2px 0 0 #2b1f4a,
+        0 2px 0 #2b1f4a,
+        0 -2px 0 #2b1f4a,
+        2px 2px 0 #2b1f4a,
+        -2px 2px 0 #2b1f4a,
+        2px -2px 0 #2b1f4a,
+        -2px -2px 0 #2b1f4a;
+      transition: opacity 0.8s steps(4);
+    }
+
+    .chat-name {
+      color: #c9b8f0;
+    }
+
+    li[data-self='true'] .chat-name {
+      color: #ffd77a;
+    }
+
+    &[data-quiet='true'] .chat-log {
+      opacity: 0;
+    }
+
+    .chat-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 2px 6px 2px 2px;
+      background: #0c0818;
+      box-shadow:
+        0 0 0 2px #2b1f4a,
+        0 0 0 4px #d9a640,
+        0 0 0 6px #2b1f4a;
+      animation: chat-in 0.25s steps(3) both;
+
+      input {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 8px;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: #ffd77a;
+        caret-color: #ffd77a;
+        font: inherit;
+        font-size: 15px;
+
+        &::placeholder {
+          color: #f4e4c1;
+          opacity: 0.3;
+        }
+      }
+    }
+
+    kbd {
+      padding: 1px 4px;
+      background: #2b1f4a;
+      color: #ffd77a;
+      font: inherit;
+      font-size: 12px;
+    }
+
+    .chat-count::before {
+      content: '·';
+      margin: 0 6px 0 2px;
+    }
+
+    .chat-open {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: #f4e4c1;
+      font: inherit;
+      font-size: 12px;
+      opacity: 0.55;
+      cursor: pointer;
+      text-shadow: 0 2px 0 #2b1f4a;
+      transition: opacity 0.2s steps(2);
+
+      &:hover,
+      &:focus-visible {
+        opacity: 1;
+      }
+    }
+  }
+
+  // Over the key prompts: a line is short-lived and the prompt comes back under it.
+  .chat-bubble {
+    position: absolute;
+    z-index: 5;
+    left: 0;
+    top: 0;
+    max-width: 220px;
+    padding: 4px 8px;
+    background: #f4e4c1;
+    color: $ink;
+    font-size: 14px;
+    line-height: 1.35;
+    text-align: center;
+    overflow-wrap: anywhere;
+    box-shadow:
+      0 0 0 2px #2b1f4a,
+      0 4px 0 0 rgba(12, 8, 24, 0.35);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s steps(2);
+    will-change: transform;
+
+    // The tail: a stepped notch under the middle.
+    &::after {
+      content: '';
+      position: absolute;
+      left: calc(50% - 3px);
+      bottom: -6px;
+      width: 6px;
+      height: 4px;
+      background: #f4e4c1;
+      box-shadow:
+        -2px 0 0 #2b1f4a,
+        2px 0 0 #2b1f4a,
+        0 2px 0 #2b1f4a;
+    }
+
+    &[data-visible='true'] {
+      opacity: 1;
+    }
+  }
+
+  @keyframes chat-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .key-hint {
+    position: absolute;
+    z-index: 4;
+    left: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px 3px 3px;
+    border: 0;
+    background: #f4e4c1;
+    color: $ink;
+    font: inherit;
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    box-shadow:
+      0 0 0 2px #2b1f4a,
+      0 0 0 4px #d9a640,
+      0 0 0 6px #2b1f4a,
+      0 6px 0 2px rgba(20, 10, 40, 0.3);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s steps(3);
+    will-change: transform;
+
+    &[data-visible='true'] {
+      opacity: 1;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    kbd {
+      min-width: 18px;
+      padding: 1px 4px;
+      background: #2b1f4a;
+      color: #ffd77a;
+      font: inherit;
+      text-align: center;
+      animation: key-press 1.2s steps(1) infinite;
+    }
+  }
+
+  .dialog-box {
+    position: absolute;
+    z-index: 5;
+    left: 50%;
+    bottom: 7vh;
+    width: min(760px, calc(100% - 40px));
+    padding: 26px 30px 28px;
+    transform: translateX(-50%);
+    background: #f4e4c1;
+    color: $ink;
+    box-shadow:
+      0 0 0 4px #2b1f4a,
+      0 0 0 8px #d9a640,
+      0 0 0 12px #2b1f4a,
+      0 14px 0 4px rgba(20, 10, 40, 0.35);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .dialog-speaker {
+    position: absolute;
+    top: -20px;
+    left: 22px;
+    padding: 5px 14px;
+    background: #2b1f4a;
+    color: #ffd77a;
+    font-size: 18px;
+    letter-spacing: 0.06em;
+  }
+
+  .dialog-line {
+    margin: 0;
+    font-size: clamp(17px, 1.45vw, 22px);
+    line-height: 1.5;
+  }
+
+  .dialog-rest {
+    visibility: hidden;
+  }
+
+  .dialog-next {
+    position: absolute;
+    right: 20px;
+    bottom: 12px;
+    border-left: 8px solid transparent;
+    border-right: 8px solid transparent;
+    border-top: 10px solid $ink;
+    animation: dialog-blink 0.8s steps(2) infinite;
+  }
+
+
+  // The name of the island (or sage, or ring) under the pointer.
+  .float-label {
+    position: absolute;
+    z-index: 4;
+    left: 0;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 4px 12px 5px;
+    background: #2b1f4a;
+    color: #ffd77a;
+    box-shadow:
+      0 0 0 2px #d9a640,
+      0 0 0 4px #2b1f4a;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s steps(3);
+    will-change: transform;
+    white-space: nowrap;
+
+    &[data-visible='true'] {
+      opacity: 1;
+    }
+  }
+
+  .float-label-title {
+    font-size: 16px;
+    letter-spacing: 0.05em;
+  }
+
+  .float-label-sub {
+    font-size: 12px;
+    color: #f4e4c1;
+    opacity: 0.85;
+  }
+
+  // The exhibit's card: a parchment panel on the right, like a page torn from the book.
+  .exhibit-card {
+    position: absolute;
+    z-index: 5;
+    right: max(40px, 4vw);
+    top: 50%;
+    width: min(360px, calc(100% - 80px));
+    padding: 22px 24px 20px;
+    transform: translateY(-50%);
+    background: #f4e4c1;
+    color: $ink;
+    box-shadow:
+      0 0 0 4px #2b1f4a,
+      0 0 0 8px #d9a640,
+      0 0 0 12px #2b1f4a,
+      0 14px 0 4px rgba(20, 10, 40, 0.35);
+    animation: card-in 0.35s steps(5) both;
+
+    &[data-side='left'] {
+      right: auto;
+      left: max(40px, 4vw);
+    }
+  }
+
+  .exhibit-close {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    border: 0;
+    background: none;
+    color: $ink;
+    font: inherit;
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .exhibit-tag {
+    font-size: 13px;
+    color: #a8701e;
+    letter-spacing: 0.04em;
+  }
+
+  .exhibit-title {
+    margin: 2px 0 10px;
+    font-size: 26px;
+    font-weight: 600;
+  }
+
+  .exhibit-body {
+    margin: 0 0 12px;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  .exhibit-link {
+    display: block;
+    color: #2d4f9e;
+    font-size: 16px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+
+    &:hover,
+    &:focus-visible {
+      color: #c23a2b;
+    }
+  }
+
+  // The bar at the foot of a realm: where you are, and the way back.
+  .realm-bar {
+    position: absolute;
+    z-index: 4;
+    left: 50%;
+    bottom: 30px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    transform: translateX(-50%);
+    transition: opacity 0.3s steps(3);
+    white-space: nowrap;
+
+    &[data-hidden='true'] {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  .realm-name,
+  .realm-hint {
+    padding: 4px 12px;
+    background: rgba(43, 31, 74, 0.85);
+    color: #f4e4c1;
+    font-size: 15px;
+    letter-spacing: 0.04em;
+  }
+
+  .realm-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px 3px 3px;
+    border: 0;
+    background: #f4e4c1;
+    color: $ink;
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+    box-shadow:
+      0 0 0 2px #2b1f4a,
+      0 0 0 4px #d9a640,
+      0 0 0 6px #2b1f4a;
+
+    kbd {
+      padding: 1px 5px;
+      background: #2b1f4a;
+      color: #ffd77a;
+      font: inherit;
+    }
+
+    &:hover,
+    &:focus-visible {
+      background: #ffe9b8;
+    }
+  }
+
+  // The page-turn arrows beside the open book: plum leather tooled in gold, like its boards.
+  .book-turn {
+    position: absolute;
+    z-index: 4;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    place-items: center;
+    padding: 8px;
+    border: 0;
+    background: #42246a;
+    color: #ffd77a;
+    cursor: pointer;
+    box-shadow:
+      0 0 0 2px #1c0f30,
+      0 0 0 4px #d9a640,
+      0 0 0 6px #1c0f30;
+    transition: opacity 0.3s steps(3);
+
+    &[data-dir='prev'] .pixel-icon {
+      transform: scaleX(-1);
+    }
+
+    &[data-visible='false'] {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    &:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    &:not(:disabled):hover,
+    &:not(:disabled):focus-visible {
+      background: #6e4a9a;
+      color: #fff1c4;
+
+      .pixel-icon {
+        animation: turn-nudge 0.6s steps(2) infinite;
+      }
+    }
+
+    &[data-dir='prev']:not(:disabled):hover .pixel-icon,
+    &[data-dir='prev']:not(:disabled):focus-visible .pixel-icon {
+      animation-name: turn-nudge-back;
+    }
+  }
+}
+
+@keyframes turn-nudge {
+  50% {
+    translate: 3px 0;
+  }
+}
+
+@keyframes turn-nudge-back {
+  50% {
+    translate: -3px 0;
+  }
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-46%);
+  }
+}
+
+@keyframes dialog-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes key-press {
+  50% {
+    transform: translateY(1px);
+    background: #3d2c66;
+  }
+}
