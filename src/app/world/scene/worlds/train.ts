@@ -138,10 +138,23 @@ export const train: WorldDef = {
     const sit = await frames(ctx, 'hero_sit', 0, 4, SIT.height, 2.5);
     const sitter = actor(ctx, sit, 2.5, SIT.height);
     sitter.order = 10.5 - 1e-4;
+    // The others who sit down: one figure per seat, and since when each is taken (-1: free).
+    const guests = FREE.map(() => {
+      const fig = actor(ctx, sit, 2.5, SIT.height);
+      fig.order = 10.5 - 2e-4;
+      fig.set(-999, SEAT.feet, 1, 0);
+      return { fig, at: -1, id: '' };
+    });
+    const seatOf = (x: number, y: number) => FREE.findIndex((s) => Math.hypot(x - s.x, y - s.y) < 12);
+    // Down in a few steps, then at rest, now and then easing back with eyes shut.
+    const pose = (u: number) => {
+      const rest = (u - SIT.down[1]) % (SIT.rest[0] + SIT.rest[1]);
+      return u < SIT.down[0] ? 0 : u < SIT.down[1] ? 1 : rest < SIT.rest[0] ? 2 : 3;
+    };
     // A ship somewhere out on the sunset sea, its horn faint over the rails.
     let horned = 35 + Math.random() * 30;
     return {
-      update: ({ t, dt, hero, present, use }) => {
+      update: ({ t, dt, hero, present, use, others }) => {
         // Now and then the line runs into a tunnel: its portal comes along the windows, the dark closes over them and
         // the roar shuts in; in the dark the landscape changes, and the far portal opens on the other one.
         if (t >= tun.next) {
@@ -180,7 +193,9 @@ export const train: WorldDef = {
           sfx.horn(-0.4, 0.45);
         }
         // His seat: he sits when he asks to; walking off gets him up.
-        const free = FREE.findIndex((s) => Math.hypot(hero.x - s.x, hero.y - s.y) < 110);
+        // (A seat someone else is sitting in is not his to take.)
+        const taken = new Set(others.filter((o) => o.m === 'sit').map((o) => seatOf(o.x, o.y)));
+        const free = FREE.findIndex((s, i) => !taken.has(i) && Math.hypot(hero.x - s.x, hero.y - s.y) < 110);
         let face: 'down' | undefined;
         if (use && free >= 0 && seat.on < 0) {
           seat.on = free;
@@ -196,10 +211,7 @@ export const train: WorldDef = {
         // Seated he is drawn as the passengers are, on the sofa behind where he stood: down in a few steps, then at
         // rest, now and then easing back with his eyes shut.
         if (seat.on >= 0) {
-          const u = t - seat.at;
-          const rest = (u - SIT.down[1]) % (SIT.rest[0] + SIT.rest[1]);
-          const f = u < SIT.down[0] ? 0 : u < SIT.down[1] ? 1 : rest < SIT.rest[0] ? 2 : 3;
-          sitter.show(sit[f]);
+          sitter.show(sit[pose(t - seat.at)]);
           sitter.set(FREE[seat.on].x, SEAT.feet, 1, 1);
         } else sitter.set(-999, SEAT.feet, 1, 0);
         // The passengers, and the little sounds they make. They look up at him when he comes close; a sleeper he
@@ -242,9 +254,35 @@ export const train: WorldDef = {
           lit: { tint: [1.1 * sun, 0.9 * sun, 0.76 * sun + inTunnel * 0.08] },
           sit: sitting,
           hidden: sitting,
+          seen: sitting ? { m: 'sit', x: FREE[seat.on].x, y: FREE[seat.on].y } : undefined,
           face,
           offer: !sitting && free >= 0 ? { at: FREE[free], reach: 110, label: 'sit down', hint: { x: FREE[free].x, y: FREE[free].y - 200 } } : undefined,
         };
+      },
+      // The others sitting down: each on the sofa behind where they stood, as he sits; their names over their heads.
+      others: (list, t) => {
+        const tags = new Map<string, { x: number; y: number } | null>();
+        const on = new Map<number, string>();
+        for (const o of list) {
+          const i = o.m === 'sit' ? seatOf(o.x, o.y) : -1;
+          if (i >= 0 && !on.has(i)) on.set(i, o.id);
+          tags.set(o.id, i >= 0 ? { x: FREE[i].x, y: SEAT.feet - SIT.height + 80 } : null);
+        }
+        guests.forEach((g, i) => {
+          const id = on.get(i);
+          if (!id) {
+            g.at = -1;
+            g.fig.set(-999, SEAT.feet, 1, 0);
+            return;
+          }
+          if (g.id !== id || g.at < 0) {
+            g.id = id;
+            g.at = t;
+          }
+          g.fig.show(sit[pose(t - g.at)]);
+          g.fig.set(FREE[i].x, SEAT.feet, 1, 1);
+        });
+        return tags;
       },
       dispose: () => {},
     };

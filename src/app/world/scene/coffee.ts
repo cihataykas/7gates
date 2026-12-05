@@ -30,6 +30,8 @@ export function takeCoffee() {
 }
 
 export const hasCoffee = () => cup.since >= 0;
+// What the others see of it: 0 none, 1 in his hand, 2 at his lips.
+export const coffeeNow = () => (cup.since < 0 ? 0 : cup.sipAt >= 0 && now() - cup.sipAt > SIP.raise * 0.5 && now() - cup.sipAt < SIP_LEN - SIP.lower * 0.5 ? 2 : 1);
 
 // Where the top of the cup is in each cell (from build_coffee.py); where it was out of sight, the nearest one seen.
 const CUPS = COFFEE.cups.map((row) =>

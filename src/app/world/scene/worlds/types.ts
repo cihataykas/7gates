@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { soundState } from '../../audio/engine';
+import type { NetDir, NetMode } from '../../net/protocol';
 import type { Ring, WorldUniforms } from '../particle-world';
 import type { GateWorldId, IslandRealmId } from '../realm-store';
 import type { Dir, Point } from '../world-map';
@@ -38,7 +39,15 @@ export type WorldFrame = {
   use: boolean;
   // What of the world is on screen now (realm px, the camera following him): for things close to the eye.
   view: { x0: number; y0: number; x1: number; y1: number };
+  // The page's clock (s, performance.now), for what began elsewhere (see net/events.ts).
+  now: number;
+  // The other travelers in his room, as they are drawn now.
+  others: Other[];
 };
+
+// Another traveler in the world, as the network has them (see net/protocol.ts NetState): where (realm px), facing,
+// what they are doing, how far along (0..1).
+export type Other = { id: string; x: number; y: number; d: NetDir; m: NetMode; v: number };
 
 // Something in a world he can use on foot: where he stands for it, how near counts, what the prompt says and where it
 // floats (realm px).
@@ -49,8 +58,23 @@ export type Offer = { at: Point; reach: number; label: string; hint: Point };
 // he no longer walks where he is told (the world moves him, through `hero`); `hidden`, his sprite is not drawn (the
 // world draws him its own way); `bound`, he cannot just leave (he must walk out through the ring); `trapped`, not
 // even through the ring; `gone`, he is lost there and comes back on the main island. `offer`, something near he can
-// use (see Offer); `sit`, he is sitting (drawn so); `face`, turn him this way now.
-export type WorldSway = { roll?: number; lift?: number; shake?: { x: number; y: number }; held?: boolean; hidden?: boolean; bound?: boolean; trapped?: boolean; gone?: boolean; lit?: HeroLight; offer?: Offer; sit?: boolean; face?: Dir };
+// use (see Offer); `sit`, he is sitting (drawn so); `face`, turn him this way now. `seen`: while the world draws him
+// its own way (hidden), how the others are to see him (the world draws them so too, see Life.others).
+export type WorldSway = {
+  roll?: number;
+  lift?: number;
+  shake?: { x: number; y: number };
+  held?: boolean;
+  hidden?: boolean;
+  bound?: boolean;
+  trapped?: boolean;
+  gone?: boolean;
+  lit?: HeroLight;
+  offer?: Offer;
+  sit?: boolean;
+  face?: Dir;
+  seen?: { m: 'sit' | 'caught'; x: number; y: number; v?: number };
+};
 
 // How a world lights and weathers him this frame (all optional, neutral when absent): `tint` multiplies his colors
 // (wet and dark in the rain, cold blue on the mountain), `under` a light from below (rgb 0..1, strength: the lava),
@@ -67,6 +91,9 @@ export type HeroLight = {
 };
 export type Life = {
   update: (f: WorldFrame) => WorldSway | void;
+  // Draws the others the world draws its own way (sitting on its sofa, in the demon's grip: see WorldSway.seen),
+  // after update, each frame; says where each one's name goes (realm px, over their head), or null for none.
+  others?: (list: Other[], t: number) => Map<string, { x: number; y: number } | null>;
   dispose: () => void;
 };
 

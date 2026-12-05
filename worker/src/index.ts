@@ -2,12 +2,15 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   cleanNetName,
   cleanSay,
+  EVENTS,
+  isEvent,
   PROTOCOL,
   readState,
   SAY_GAP_MS,
   sees,
   ROOM_CAP,
   STATE_HZ,
+  type NetEvent,
   type NetRealm,
   type NetState,
   type Peer,
@@ -17,7 +20,8 @@ import {
 // The world's presence server. A visitor opens one WebSocket at /v1/world and joins the room: the one shared world
 // (a Durable Object), up to ROOM_CAP people. The room passes each visitor's state on to the others who can see their
 // realm (`sees`: the same realm, and from the sky world every island), passes on what they say to that realm, and keeps everyone's headcounts. Nothing is stored: who is where lives on the sockets themselves
-// (hibernation attachments), and is gone when they close.
+// (hibernation attachments), and is gone when they close. What is going on in a realm (the demon awake, see EVENTS)
+// is kept in memory for as long as it lasts: when it began, told to everyone there and to whoever comes in.
 // Based on zengarden-pvp (beatthemaster/pvp-worker): origins, hibernation, the rate window, unique names.
 
 const ROOM_NAME = 'world';
@@ -55,6 +59,9 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 export class WorldRoom extends DurableObject<Env> {
+  // When each event began (ms), while it lasts.
+  private events = new Map<NetEvent, number>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Keep-alives are answered without waking the room.
@@ -115,6 +122,10 @@ export class WorldRoom extends DurableObject<Env> {
       this.say(ws, m, payload.text, now);
       return;
     }
+    if (payload.t === 'wake') {
+      this.wake(ws, m, (payload as { k?: unknown }).k, now);
+      return;
+    }
     const s = payload.t === 'state' ? readState(payload.s) : null;
     if (!s) {
       ws.serializeAttachment(m);
@@ -143,8 +154,35 @@ export class WorldRoom extends DurableObject<Env> {
     const peers: Peer[] = this.members()
       .filter(([other, o]) => other !== ws && !!o.s && sees(s.r, o.s.r))
       .map(([, o]) => ({ id: o.id, name: o.name, s: o.s! }));
-    this.send(ws, { t: 'peers', peers });
+    this.send(ws, { t: 'peers', peers, woke: this.woke(s.r, now) });
+    if (before) this.calm(before.r);
     this.broadcast(null, { t: 'counts', counts: this.counts() });
+  }
+
+  // Someone wakes what happens in their realm: unless it is already going on there, it begins now. Either way everyone there is told when it began, the waker too, so they all play the same one.
+  private wake(ws: WebSocket, m: Member, k: unknown, now: number) {
+    ws.serializeAttachment(m);
+    if (!isEvent(k) || !m.s || m.s.r !== EVENTS[k].realm) return;
+    const began = this.events.get(k);
+    if (began === undefined || now - began > EVENTS[k].life) this.events.set(k, now);
+    this.broadcast(m.s.r, { t: 'woke', k, ago: now - this.events.get(k)! });
+  }
+
+  // What is going on in a realm (each event: ms since it began). Those that have run their time are let go.
+  private woke(realm: NetRealm, now: number) {
+    const out: Partial<Record<NetEvent, number>> = {};
+    for (const [k, began] of this.events) {
+      if (EVENTS[k].realm !== realm) continue;
+      if (now - began > EVENTS[k].life) this.events.delete(k);
+      else out[k] = now - began;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  // A realm nobody is left in: whatever was going on there is over.
+  private calm(realm: NetRealm, except?: WebSocket) {
+    if (this.members().some(([ws, o]) => ws !== except && o.s?.r === realm)) return;
+    for (const k of this.events.keys()) if (EVENTS[k].realm === realm) this.events.delete(k);
   }
 
   // A line of chat: heard by everyone in the speaker's realm (the speaker too, as the room has it), no faster than
@@ -186,6 +224,7 @@ export class WorldRoom extends DurableObject<Env> {
     if (!m.s) return;
     if (this.members().some(([other, o]) => other !== ws && o.id === m.id)) return;
     this.broadcastSeen(m.s.r, { t: 'gone', id: m.id }, ws);
+    this.calm(m.s.r, ws);
     this.broadcast(null, { t: 'counts', counts: this.counts() }, ws);
   }
 
