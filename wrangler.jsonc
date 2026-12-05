@@ -1,0 +1,14 @@
+// 7 Gates at 7gates.cihataykas.com: the built site (out/, `npm run build`) as plain files. Deployed by
+// .github/workflows/deploy.yml; the domain and its DNS record come with the deploy.
+{
+  "name": "seven-gates",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "7gates.cihataykas.com", "custom_domain": true }],
+  "assets": {
+    "directory": "./out",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

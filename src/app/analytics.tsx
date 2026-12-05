@@ -2,18 +2,15 @@
 
 import { useEffect } from 'react';
 
-// PostHog for cihataykas.com and 7 Gates (7gates.cihataykas.com): EU, cookieless (memory persistence), no session
-// recordings, no person profiles — the same setup as talktofit.app. The library is loaded after the first touch, key
+// PostHog for 7 Gates (7gates.cihataykas.com): EU, cookieless (memory persistence), no session recordings, no person
+// profiles. The library is loaded after the first touch, key
 // or scroll, or once the page has been still for a while, so it never competes with the page loading. Requests go
-// through cihataykas.com/ph (functions/ph/[[path]].js), so blockers that drop posthog.com don't lose them.
+// through cihataykas.com/ph (a proxy on cihataykas.com), so blockers that drop posthog.com don't lose them.
 // Only on the real domains (or when asked for with localStorage 'cihataykas-ph-debug' = '1'), so local runs and
 // previews never count.
 
-// Each site counts in a project of its own (PostHog: Project settings → Project token; public, safe in page code).
-const KEYS: Record<string, string> = {
-  'cihataykas.com': 'phc_zmK7x85rMNcGseEPV3LBuy3rGURQcpg7k8mmH2xCUtBn',
-  '7gates': 'phc_CuVzEZDSYTRFY2dyMVFXW5otSAXa3LSKpQcPFDTuqVdt',
-};
+// The project's key (PostHog: Project settings → Project token; public, safe in page code).
+const KEY = 'phc_CuVzEZDSYTRFY2dyMVFXW5otSAXa3LSKpQcPFDTuqVdt';
 const HOST = 'https://cihataykas.com/ph';
 
 type Props = Record<string, unknown>;
@@ -28,10 +25,7 @@ function site(): string | null {
   try {
     debug = window.localStorage.getItem('cihataykas-ph-debug') === '1';
   } catch {}
-  if (host === '7gates.cihataykas.com') return '7gates';
-  if (host === 'cihataykas.com' || host === 'www.cihataykas.com') return 'cihataykas.com';
-  if (debug) return host.startsWith('7gates') || window.location.pathname.startsWith('/7gates') ? '7gates' : 'cihataykas.com';
-  return null;
+  return host === '7gates.cihataykas.com' || debug ? '7gates' : null;
 }
 
 const posthog = () => (window as unknown as { posthog?: PostHog }).posthog;
@@ -52,7 +46,7 @@ function load() {
   script.async = true;
   script.src = `${HOST}/static/array.full.js`;
   script.onload = () => {
-    posthog()?.init(KEYS[name], {
+    posthog()?.init(KEY, {
       api_host: HOST,
       ui_host: 'https://eu.posthog.com',
       persistence: 'memory',

@@ -1,0 +1,56 @@
+name: Deploy 7 Gates
+
+# Built as plain files (next.config.mjs: output 'export') and served at 7gates.cihataykas.com by the seven-gates Worker
+# (wrangler.jsonc). Pull requests only build, so a broken build shows before it reaches main.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    name: Build and deploy
+    env:
+      # Until the repository has its Cloudflare secrets, main only builds.
+      CAN_DEPLOY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+        env:
+          # The presence server (worker/, deployed by world-server.yml); baked into the client at build time.
+          NEXT_PUBLIC_WORLD_SERVER: https://world.cihataykas.com
+
+      - name: Deploy
+        if: github.event_name != 'pull_request' && env.CAN_DEPLOY == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.135.0'
+          command: deploy
+
+      # The zone keeps pages at its edge for days (cache-control s-maxage), past a new deployment: emptied after each.
+      - name: Purge the edge cache
+        if: github.event_name != 'pull_request' && env.CAN_DEPLOY == 'true'
+        run: |
+          curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/8a3f4931629f0eace62422e51b00d397/purge_cache" \
+            -H "Authorization: Bearer ${{ secrets.CLOUDFLARE_API_TOKEN }}" -H "Content-Type: application/json" \
+            --data '{"purge_everything":true}'

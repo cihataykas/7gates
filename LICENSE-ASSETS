@@ -1,0 +1,16 @@
+Artwork and media: all rights reserved
+
+The MIT License in LICENSE covers the source code of this repository only.
+
+It does not cover the artwork and media of 7 Gates: the paintings, sprite
+sheets, images and icons under public/world/ and src/app/ (its icons and share
+cards). They are © 2024-2026 Mustafa Cihat Aykaş, all rights reserved. You may
+not copy, redistribute or reuse them, in whole or in part, without written
+permission.
+
+Third-party files keep their own licenses and owners: the Pixelify Sans font
+(src/app/fonts/, SIL Open Font License 1.1) and the GitHub and LinkedIn logos
+(public/github.svg, public/linkedin.svg; trademarks of their owners).
+
+The code may be studied, run and reused under the MIT License; bring your own
+art.
