@@ -5,6 +5,8 @@
 // the art coordinates of the realm they are in, only when that changes. The room passes it on to those who can see that
 // realm (`sees`: their own, and from the sky world every island too, drawn small on it), and tells everyone how many
 // are in each realm. What they say is heard in their realm only.
+// Things that happen in a realm for everyone in it (the demon waking in the underworld) are told as events: one
+// visitor wakes it, the room tells everyone there how long ago, and each of them plays it from that moment.
 
 export const PROTOCOL = 1;
 export const ROOM_CAP = 200;
@@ -43,23 +45,32 @@ export const sees = (viewer: NetRealm, realm: NetRealm) =>
 export type NetDir = 'down' | 'up' | 'left' | 'right';
 export const DIRS: readonly NetDir[] = ['down', 'up', 'left', 'right'];
 
-// walk: on foot (moving or standing) · sit: sitting · light: flying as light (x, y is the orb) · away: between
-// places (crossing, through a door): not drawn.
-export type NetMode = 'walk' | 'sit' | 'light' | 'away';
-export const MODES: readonly NetMode[] = ['walk', 'sit', 'light', 'away'];
+// walk: on foot (moving or standing) · sit: sitting · light: flying as light (x, y is the orb) · caught: in the
+// demon's grip, drawn by the underworld itself (x, y where he is drawn, v how much of him it has torn away) · away:
+// between places (crossing, through a door): not drawn.
+export type NetMode = 'walk' | 'sit' | 'light' | 'caught' | 'away';
+export const MODES: readonly NetMode[] = ['walk', 'sit', 'light', 'caught', 'away'];
 
 // A visitor's state: realm, position (realm art px), facing, mode, and the creature form while light (-1: plain light).
-export type NetState = { r: NetRealm; x: number; y: number; d: NetDir; m: NetMode; f: number };
+// Then, where they apply: the room of the realm they are in (the café, off the street), their coffee (1: in hand,
+// 2: sipping it), and v, how far along what is happening to them is (0..1).
+export type NetState = { r: NetRealm; x: number; y: number; d: NetDir; m: NetMode; f: number; o?: string; c?: number; v?: number };
 
 export type Peer = { id: string; name: string; s: NetState };
 
-export type ClientMessage = { t: 'state'; s: NetState } | { t: 'say'; text: string };
+// What can happen in a realm for everyone in it: in which realm, and how long one lasts at most (ms; it also ends
+// once nobody is left in the realm). While one is going on, waking it again changes nothing.
+export const EVENTS = { demon: { realm: 'underworld', life: 60_000 } } as const satisfies Record<string, { realm: NetRealm; life: number }>;
+export type NetEvent = keyof typeof EVENTS;
+export const isEvent = (k: unknown): k is NetEvent => typeof k === 'string' && Object.prototype.hasOwnProperty.call(EVENTS, k);
+
+export type ClientMessage = { t: 'state'; s: NetState } | { t: 'say'; text: string } | { t: 'wake'; k: NetEvent };
 
 export type ServerMessage =
   // On joining: who you are (your name as others see it, made unique in the room) and the headcounts.
   | { t: 'welcome'; id: string; name: string; counts: Partial<Record<NetRealm, number>> }
-  // Everyone already in the realm you have just entered.
-  | { t: 'peers'; peers: Peer[] }
+  // Everyone already in the realm you have just entered, and what is going on there (each event: ms since it began).
+  | { t: 'peers'; peers: Peer[]; woke?: Partial<Record<NetEvent, number>> }
   // Someone came into your realm (or joined the world in it).
   | { t: 'join'; peer: Peer }
   // Someone in your realm moved.
@@ -68,7 +79,9 @@ export type ServerMessage =
   | { t: 'gone'; id: string }
   | { t: 'counts'; counts: Partial<Record<NetRealm, number>> }
   // Someone in your realm (you included) said something.
-  | { t: 'said'; id: string; name: string; text: string };
+  | { t: 'said'; id: string; name: string; text: string }
+  // Something has begun in your realm, `ago` ms ago (you may have woken it yourself).
+  | { t: 'woke'; k: NetEvent; ago: number };
 
 const COORD = 20000;
 
@@ -82,7 +95,7 @@ export function readState(v: unknown): NetState | null {
   const y = Number(o.y);
   const f = Number(o.f);
   if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > COORD || Math.abs(y) > COORD) return null;
-  return {
+  const s: NetState = {
     r: o.r as NetRealm,
     x: Math.round(x * 10) / 10,
     y: Math.round(y * 10) / 10,
@@ -90,6 +103,11 @@ export function readState(v: unknown): NetState | null {
     m: o.m as NetMode,
     f: Number.isInteger(f) && f >= -1 && f < 32 ? f : -1,
   };
+  if (typeof o.o === 'string' && /^[a-z]{1,16}$/.test(o.o)) s.o = o.o;
+  if (o.c === 1 || o.c === 2) s.c = o.c;
+  const along = Number(o.v);
+  if (o.v !== undefined && Number.isFinite(along)) s.v = Math.round(Math.min(1, Math.max(0, along)) * 100) / 100;
+  return s;
 }
 
 // Any letter, in any script (built at run time: the site's TypeScript target does not allow the u flag in literals).

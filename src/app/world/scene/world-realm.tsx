@@ -8,6 +8,7 @@ import { soundState } from '../audio/engine';
 import * as sfx from '../audio/sfx';
 import { renderScale } from '../../particles/engine/render-scale';
 import { shapeOffset } from '../../particles/engine/shape-offset';
+import { peers, sample } from '../net/connection';
 import PeersView from '../net/peers-view';
 import { setPresence } from '../net/presence';
 import { coffeeSteam, holdCoffee } from './coffee';
@@ -25,7 +26,7 @@ import { markDrawn, useRealm } from './realm-store';
 import { REALM } from './realms.generated';
 import { SPRITES, WANDERER } from './sprites.generated';
 import { Walker } from './walker';
-import type { Life, Passage, WorldDef } from './worlds/types';
+import type { Life, Other, Passage, WorldDef } from './worlds/types';
 
 // A world behind an island's gate, as the quantum plane is behind the moon gate's: he comes out of its ring as light
 // (the world unfolding out of the ring around him while the view flies in), stands up, walks about, and goes home
@@ -37,6 +38,8 @@ const ARRIVE = { fly: 2.6, from: 0.18, form: 0.55, glideAt: 1.35, glideFor: 1.15
 const DOOR = { dive: 1.5, burst: 1.05 };
 const ROOM_FADE = { out: 0.5, in: 0.7 };
 const INTERACT = { ring: 110 };
+// What the realm draws of the others itself (see Life.others).
+const OWN_MODES = ['sit', 'caught'] as const;
 
 type Mode = 'wait' | 'arrive' | 'enter' | 'condense' | 'walk' | 'leaving' | 'door';
 
@@ -209,6 +212,23 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
     };
   }, [def]);
 
+  // The others in his room as they are drawn now, for the world to answer to (a seat taken, the demon's prey).
+  const others = (now: number): Other[] => {
+    const out: Other[] = [];
+    peers.forEach((p, id) => {
+      const s = sample(p, now);
+      if (!s || s.r !== def.id || s.m === 'away' || (s.o !== undefined && s.o !== live.current.room)) return;
+      out.push({ id, x: s.x, y: s.y, d: s.d, m: s.m, v: s.v ?? 0 });
+    });
+    return out;
+  };
+  const peerRoom = useMemo(() => () => live.current.room, []);
+  const peerSize = useMemo(() => (_x: number, y: number) => roomScale(def.rooms[live.current.room], y), [def]);
+  const peerOwn = useMemo(
+    () => ({ modes: OWN_MODES, draw: (list: Other[], t: number) => life.current?.others?.(list, t) ?? null }),
+    [],
+  );
+
   const leave = () => {
     const s = live.current;
     const w = walker.current;
@@ -290,7 +310,20 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
     const moving = w.walking();
     const tl = screenToRealm(-three.size.width / 2, three.size.height / 2, v);
     const br = screenToRealm(three.size.width / 2, -three.size.height / 2, v);
-    const sway = l.update({ t, dt, hero: w.pos, walking: moving, room: s.room, present: s.mode === 'walk' && !s.passage, use: s.use, view: { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y } }) || {};
+    const now = performance.now() / 1000;
+    const sway =
+      l.update({
+        t,
+        dt,
+        hero: w.pos,
+        walking: moving,
+        room: s.room,
+        present: s.mode === 'walk' && !s.passage,
+        use: s.use,
+        view: { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y },
+        now,
+        others: others(now),
+      }) || {};
     s.use = false;
     if (sway.face) w.face(sway.face);
     if (sway.sit !== undefined) w.sitting = sway.sit;
@@ -475,9 +508,12 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
     nameTag.visible = !crossing && !(s.mode === 'enter' && !s.grown) && !(s.mode === 'door' && s.burst) && s.roomFade > 0.5 && !sway.hidden;
     nameTag.x = head.x;
     nameTag.y = head.y;
-    if (!nameTag.visible) setPresence(def.id, 'away', w.pos.x, w.pos.y, w.dir);
-    else if (s.mode === 'walk') setPresence(def.id, 'walk', w.pos.x, w.pos.y, w.dir);
-    else setPresence(def.id, 'light', s.orb.x, s.orb.y, w.dir);
+    // (While the world draws him its own way, it says how the others are to see him.)
+    const seen = sway.hidden && sway.seen && !crossing && s.roomFade > 0.5 ? sway.seen : null;
+    if (seen) setPresence(def.id, seen.m, seen.x, seen.y, w.dir, -1, s.room, seen.v ?? 0);
+    else if (!nameTag.visible) setPresence(def.id, 'away', w.pos.x, w.pos.y, w.dir, -1, s.room);
+    else if (s.mode === 'walk') setPresence(def.id, 'walk', w.pos.x, w.pos.y, w.dir, -1, s.room);
+    else setPresence(def.id, 'light', s.orb.x, s.orb.y, w.dir, -1, s.room);
 
     // Him, his shadow, the glow when the light comes and goes.
     const inRing = s.room === main ? clamp01(1 - Math.hypot(w.pos.x - ring.x, w.pos.y - (ring.y + 40)) / 90) : 0;
@@ -567,7 +603,16 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
           <primitive object={feetFx.dust} />
           <primitive object={breathFx.dust} />
           <primitive object={steam.points} />
-          <PeersView realm={def.id} body={mats.hero} local={realmLocal} scale={heroScale} order={(y) => 100 + y / 10000} />
+          <PeersView
+            realm={def.id}
+            body={mats.hero}
+            local={realmLocal}
+            scale={heroScale}
+            order={(y) => 100 + y / 10000}
+            room={peerRoom}
+            size={peerSize}
+            own={peerOwn}
+          />
           <mesh ref={hero} material={mats.hero}>
             <planeGeometry />
           </mesh>

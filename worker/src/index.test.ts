@@ -179,3 +179,57 @@ describe('world chat', () => {
     [a, b, c].forEach((x) => x.ws.close());
   });
 });
+
+describe('what everyone sees', () => {
+  it('passes on the room, the coffee and how far along they are, and drops what is not one', async () => {
+    const a = await connect('Ece');
+    const b = await connect('Fikret');
+    await Promise.all([a, b].map((x) => x.next('welcome')));
+    say(a, at('city'));
+    await a.next('peers');
+    say(b, { ...at('city'), o: 'cafe', c: 2, v: 0.333, m: 'caught' } as NetState);
+    expect(await a.next('join')).toMatchObject({ peer: { s: { o: 'cafe', c: 2, v: 0.33, m: 'caught' } } });
+    say(b, { ...at('city', 11), o: 'Café!', c: 7, v: 5 } as NetState);
+    const moved = (await a.next('state')) as { s: NetState };
+    expect(moved.s).toMatchObject({ x: 11, v: 1 });
+    expect(moved.s.o).toBeUndefined();
+    expect(moved.s.c).toBeUndefined();
+    [a, b].forEach((x) => x.ws.close());
+  });
+
+  it('wakes the demon once for everyone in the underworld, and tells whoever comes in', async () => {
+    const a = await connect('Gül');
+    const b = await connect('Hakan');
+    const c = await connect('Irmak');
+    await Promise.all([a, b, c].map((x) => x.next('welcome')));
+    say(a, at('underworld'));
+    say(b, at('underworld'));
+    say(c, at('city'));
+    await Promise.all([a, b, c].map((x) => x.next('peers')));
+
+    // Only from the underworld.
+    c.ws.send(JSON.stringify({ t: 'wake', k: 'demon' }));
+    a.ws.send(JSON.stringify({ t: 'wake', k: 'demon' }));
+    expect(await a.next('woke')).toMatchObject({ k: 'demon' });
+    expect(((await b.next('woke')) as { ago: number }).ago).toBeLessThan(500);
+    await settle();
+    expect(c.inbox.some((m) => m.t === 'woke')).toBe(false);
+
+    // Woken again while it is going on: the same one.
+    await settle();
+    b.ws.send(JSON.stringify({ t: 'wake', k: 'demon' }));
+    expect(((await b.next('woke')) as { ago: number }).ago).toBeGreaterThanOrEqual(50);
+
+    say(c, at('underworld'));
+    const seen = (await c.next('peers')) as { woke?: { demon?: number } };
+    expect(seen.woke?.demon).toBeGreaterThanOrEqual(50);
+
+    // Everyone gone from there: it is over.
+    [a, b].forEach((x) => say(x, at('city')));
+    say(c, at('city'));
+    await Promise.all([a, b, c].map((x) => x.next('peers')));
+    say(a, at('underworld'));
+    expect(((await a.next('peers')) as { woke?: unknown }).woke).toBeUndefined();
+    [a, b, c].forEach((x) => x.ws.close());
+  });
+});

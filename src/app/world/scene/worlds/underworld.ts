@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import * as sfx from '../../audio/sfx';
+import * as events from '../../net/events';
 import { doorVortex } from '../door-vortex';
 import { buzz } from '../haptics';
 import { actor, at, clamp01, darkSpots, dotted, frameAt, frames, paint, rows, seeded, smooth, spikes, weather } from './kit';
@@ -18,6 +19,9 @@ import type { WorldDef } from './types';
 // casts again, harder, a warp tearing open at its hand; now it pulls harder than he can run, the ring will not take
 // him, and it does not stop until there is nothing left of him. Then it turns and stalks back off the way it came,
 // the whole cavern crumbles, its pixels pouring down off the screen, and he wakes on the main island.
+// There is one demon for everyone in the cavern: whoever wakes it wakes it for all (see net/events.ts), each plays it
+// from that same moment, and it draws in everyone there. Those it has caught everyone sees running from it and coming
+// apart, as he does (`others`).
 
 const EYES = { pairs: 5, open: 0.35, shut: 0.12, near: 260 };
 const QUAKE = { every: [14, 26], for: [2.4, 3.6], shake: 9 };
@@ -53,6 +57,19 @@ const SHED = { cast: [0.16, 0.7], rage: [0.4, 1.3] } as const;
 const WAVES = { n: 5, every: 0.42, life: 1.3, reach: 1.6, speed: 900, bend: 34 };
 // Him, caught: how tall he is running, how fast his legs go.
 const FLEE = { height: 100, fps: 9 };
+// How many of the others it can be seen to have at once.
+const PREY = 8;
+// When each of its acts begins, from its waking (s): it walks in, roars, casts (its hand out after HAND_AT, then it
+// draws for `pull`), roars in fury, and rages until he is gone.
+const HAND_AT = 0.65;
+const WALK_FOR = (DEMON.from - DEMON.stand.x) / DEMON.speed;
+const ACTS = [
+  ['walk', 0],
+  ['roar', WALK_FOR],
+  ['cast', WALK_FOR + DEMON.roar],
+  ['fury', WALK_FOR + DEMON.roar + HAND_AT + DEMON.pull],
+  ['rage', WALK_FOR + DEMON.roar + HAND_AT + DEMON.pull + DEMON.fury],
+] as const;
 
 export const underworld: WorldDef = {
   id: 'underworld',
@@ -105,6 +122,12 @@ export const underworld: WorldDef = {
     const runner = actor(ctx, fleeFrames, 2.5, FLEE.height);
     runner.set(0, 0, 1, 0);
     const ash = runner.material.uniforms.uDust.value as THREE.Vector4;
+    // The others it has: each running from it, coming apart toward its hand, as he does.
+    const prey = Array.from({ length: PREY }, () => {
+      const fig = actor(ctx, fleeFrames, 2.5, FLEE.height);
+      fig.set(0, 0, 1, 0);
+      return { fig, ash: fig.material.uniforms.uDust.value as THREE.Vector4, shed: fig.material.uniforms.uShed.value as THREE.Vector2 };
+    });
     // The black magic about its hand: rings of violet sparks turning, and a glow of it.
     const spark = (r: number, n: number, c: string): [number, number, string][] =>
       Array.from({ length: n }, (_, i) => [Math.round(Math.cos((i / n) * 6.283) * r), Math.round(Math.sin((i / n) * 6.283) * r * 0.8), c]);
@@ -235,22 +258,45 @@ export const underworld: WorldDef = {
     // The demon: what it is doing and since when; where it stands; when it started pulling; how much of him is torn
     // away (0..1); when he was gone; when it last stamped and crumbled.
     type Act = 'none' | 'walk' | 'roar' | 'cast' | 'fury' | 'rage' | 'leave';
-    const d = { act: 'none' as Act, since: 0, x: DEMON.from, pulled: -1, torn: 0, gone: -1, stamp: -1, crumbled: 0, roared: false, rage: -1, warp: 0, lift: 0, liftAt: -1, waved: 0, stomped: -9, crumbling: false };
+    // `woke`: when it woke (realm s), and `began`, that moment in the page's clock as the room told it.
+    const d = { act: 'none' as Act, since: 0, x: DEMON.from, pulled: -1, torn: 0, gone: -1, stamp: -1, crumbled: 0, roared: false, rage: -1, warp: 0, lift: 0, liftAt: -1, waved: 0, stomped: -9, crumbling: false, woke: -1, began: -1 };
+    // Where its hand is (realm px), for drawing the others it has.
+    const handNow = { x: 0, y: 0 };
     const to = (act: Act, t: number) => {
       d.act = act;
       d.since = t;
     };
     return {
-      update: ({ t, dt, hero, present, room, view }) => {
+      update: ({ t, dt, hero, present, room, view, now }) => {
         // The rock close to the eye, hanging in at the top of the view, sliding by faster than the cave.
         const panX = (view.x0 + view.x1) / 2 - 836;
         for (const r of rocks) r.fig.set(view.x0 + (view.x1 - view.x0) * r.u - panX * 0.5, view.y0 - 30, 1, 1);
-        // Too far to the right: it wakes, and comes.
-        if (d.act === 'none' && present && room === 'cavern' && hero.x > DEMON.near) {
-          to('walk', t);
-          d.x = DEMON.from;
-          d.roared = false;
-          d.pulled = -1;
+        // Too far to the right: it wakes, and comes, for everyone here. Or someone else has woken it: it comes from
+        // when they did (one who comes in late finds it where it has got to).
+        if (d.act === 'none' && present && room === 'cavern' && hero.x > DEMON.near && events.since('demon') === null) events.wake('demon');
+        const began = events.since('demon');
+        if (began !== null && d.act !== 'leave' && d.gone < 0 && began !== d.began) {
+          d.began = began;
+          d.woke = t - (now - began);
+          if (d.act === 'none') {
+            d.x = DEMON.from;
+            d.pulled = -1;
+          }
+        }
+        // Its act now, from when it woke (all but its going, which is his own).
+        if (d.woke >= 0 && d.act !== 'leave' && d.gone < 0) {
+          const u = t - d.woke;
+          let i = ACTS.length - 1;
+          while (i > 0 && u < ACTS[i][1]) i--;
+          const [act, at] = ACTS[i];
+          if (act !== d.act) {
+            to(act, d.woke + at);
+            d.roared = false;
+            if (act === 'walk') d.x = DEMON.from;
+            if (act !== 'walk') d.x = DEMON.stand.x;
+            d.pulled = act === 'cast' || act === 'fury' || act === 'rage' ? d.woke + ACTS[2][1] + HAND_AT : -1;
+          }
+          if (act === 'walk') d.x = Math.max(DEMON.stand.x, DEMON.from - DEMON.speed * u);
         }
         const e = t - d.since;
         let fright = 0;
@@ -259,7 +305,7 @@ export const underworld: WorldDef = {
           // Striding in (or, done with him, back off the way it came), huge: each footfall a blow through the
           // ground, a jolt of the whole cavern, grit coming down.
           const dir = d.act === 'walk' ? 1 : -1;
-          d.x -= (d.act === 'walk' ? DEMON.speed : AFTER.speed) * dir * dt;
+          if (d.act === 'leave') d.x += AFTER.speed * dt;
           const step = frameAt(e, SHEETS.walk.n, SHEETS.walk.fps * (d.act === 'walk' ? 1 : 0.7));
           pose(SHEETS.walk, walkFrames[step], d.x, DEMON.stand.y, dir);
           const pan = clamp01(d.x / 1672) * 1.6 - 0.8;
@@ -271,10 +317,6 @@ export const underworld: WorldDef = {
           }
           d.stamp = step;
           fright = (0.45 + nearby * 0.6) * Math.exp(-(t - d.stomped) * 7);
-          if (d.act === 'walk' && d.x <= DEMON.stand.x) {
-            d.x = DEMON.stand.x;
-            to('roar', t);
-          }
         } else if (d.act === 'roar') {
           // It draws breath, throws its head forward and roars, shaking it; the cavern shakes with it.
           const k = e * SHEETS.roar.fps;
@@ -286,19 +328,13 @@ export const underworld: WorldDef = {
             quakeNow(t, 2.6);
           }
           fright = f >= 2 ? 1 - smooth((e - DEMON.roar + 0.6) / 0.6) * 0.5 : 0.2;
-          if (e >= DEMON.roar) to('cast', t);
         } else if (d.act === 'cast') {
           // It throws out its hand, and draws.
-          const f = e < 0.35 ? 0 : e < 0.65 ? 1 : 2 + (Math.floor((e - 0.65) * SHEETS.cast.fps) % 2);
+          const f = e < 0.35 ? 0 : e < HAND_AT ? 1 : 2 + (Math.floor((e - HAND_AT) * SHEETS.cast.fps) % 2);
           pose(SHEETS.cast, castFrames[f], d.x, DEMON.stand.y, 1);
-          if (f >= 2 && d.pulled < 0) d.pulled = t;
-          caught = d.pulled >= 0;
+          caught = f >= 2;
           fright = 0.12;
-          // It has not got him: it will not have that. It roars at him in fury.
-          if (d.pulled >= 0 && t - d.pulled > DEMON.pull && d.gone < 0) {
-            to('fury', t);
-            d.roared = false;
-          }
+          // (If it has not got him when it has drawn long enough, it roars at him in fury: see ACTS.)
         } else if (d.act === 'fury') {
           // Its fury: the roar again, faster and harder, the air shaking out of its mouth in waves; the spell holds him.
           const k = e * SHEETS.roar.fps * 1.4;
@@ -312,7 +348,6 @@ export const underworld: WorldDef = {
           }
           caught = true;
           fright = 0.35;
-          if (e >= DEMON.fury) to('rage', t);
         } else if (d.act === 'rage') {
           // And casts again, violently, until he is gone.
           const f = e < 0.15 ? 0 : e < 0.3 ? 1 : 2 + (Math.floor((e - 0.3) * SHEETS.cast.fps * 2.6) % 2);
@@ -345,6 +380,8 @@ export const underworld: WorldDef = {
         const cw = SHEETS.cast.h * SHEETS.cast.aspect;
         const hand = { x: d.x - SHEETS.cast.base * cw + HAND.x * cw, y: DEMON.stand.y - (1 - HAND.y) * SHEETS.cast.h };
         const into = { x: hand.x - 10, y: DEMON.stand.y + 6 };
+        handNow.x = hand.x;
+        handNow.y = hand.y;
         const raging = d.act === 'fury' || d.act === 'rage';
         if (caught && d.gone < 0) {
           // Wherever he is, it draws him in: a little less hard than he can walk away; in its fury, harder.
@@ -376,6 +413,7 @@ export const underworld: WorldDef = {
         }
         const torn = d.gone >= 0 ? 1 : d.torn;
         const struggling = caught || torn > 0.01 || d.gone >= 0;
+        let drawnAt = { x: hero.x, y: hero.y };
         if (struggling) {
           // Him, running from it, his legs going, coming apart toward its hand.
           const away = hero.x <= hand.x ? 1 : -1;
@@ -393,6 +431,7 @@ export const underworld: WorldDef = {
           const ly = hero.y + (hand.y + FLEE.height * 0.4 - hero.y) * up + Math.sin(spin) * orbit * 0.6;
           runner.turn(up * spin * 0.6);
           runner.set(lx + shiver * (1 - up), ly, away * (1 - up * 0.65), 1);
+          drawnAt = { x: lx, y: ly };
           const sh = raging ? SHED.rage : SHED.cast;
           shed.set(caught && d.gone < 0 ? sh[0] : 0, sh[1]);
           if (torn > 0.02 && torn < 1 && t - d.crumbled > 0.22 && want > d.torn - 0.01) {
@@ -486,6 +525,7 @@ export const underworld: WorldDef = {
           shake: { x: k * (Math.sin(t * 47) + 0.5 * Math.sin(t * 83)), y: k * 0.6 * Math.sin(t * 59 + 1) },
           held,
           hidden: struggling,
+          seen: struggling ? { m: 'caught', x: drawnAt.x, y: drawnAt.y, v: torn } : undefined,
           bound: d.act !== 'none',
           trapped: raging,
           gone,
@@ -496,8 +536,31 @@ export const underworld: WorldDef = {
           },
         };
       },
+      // The others it has, as they tell it: running from it, coming apart toward its hand; no names over them.
+      others: (list, t) => {
+        const tags = new Map<string, { x: number; y: number } | null>();
+        const caughtNow = list.filter((o) => o.m === 'caught').slice(0, PREY);
+        prey.forEach((p, i) => {
+          const o = caughtNow[i];
+          if (!o) return p.fig.set(0, 0, 1, 0);
+          const tx = handNow.x - o.x;
+          const ty = handNow.y - (o.y - FLEE.height * 0.5);
+          const tl = Math.hypot(tx, ty) || 1;
+          p.ash.set(o.v, tx / tl, ty / tl, Math.min(tl, 300));
+          const raging = d.act === 'fury' || d.act === 'rage';
+          const sh = raging ? SHED.rage : SHED.cast;
+          p.shed.set(o.v < 1 ? sh[0] : 0, sh[1]);
+          p.fig.show(fleeFrames[frameAt(t + i * 0.37, fleeFrames.length, FLEE.fps * 1.3)]);
+          const away = o.x <= handNow.x ? 1 : -1;
+          p.fig.set(o.x + Math.sin(t * 31 + i) * (1 + o.v * 2), o.y, away, 1);
+        });
+        list.forEach((o) => tags.set(o.id, null));
+        return tags;
+      },
       // The shock waves are the realm's, shared with the next world: leave none of them behind.
+      // (Whatever it was doing is over for him: coming back, he finds it as the room tells it then.)
       dispose: () => {
+        events.end('demon');
         ctx.shared.uShock.value.forEach((v) => v.set(0, 0, 0, 0));
         ctx.shared.uCrumble.value = 0;
       },

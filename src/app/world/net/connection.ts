@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { pluck, voice } from '../audio/sfx';
+import { coffeeNow } from '../scene/coffee';
 import { useChat } from './chat';
+import * as events from './events';
 import { isMuted } from './mute';
 import { presence } from './presence';
 import { PROTOCOL, STATE_HZ, type NetRealm, type NetState, type Peer, type ServerMessage } from './protocol';
@@ -55,6 +57,7 @@ function receive(m: ServerMessage) {
       peers.clear();
       m.peers.forEach(track);
       refreshList();
+      events.entered(m.woke);
       return;
     case 'join':
       peers.delete(m.peer.id);
@@ -90,7 +93,10 @@ function receive(m: ServerMessage) {
       const self = m.id === useNet.getState().me?.id;
       useChat.getState().add({ id: m.id, name: m.name, text: m.text, self });
       if (!self && !isMuted(m.id)) voice();
+      return;
     }
+    case 'woke':
+      events.heard(m.k, m.ago);
   }
 }
 
@@ -119,7 +125,15 @@ export function say(text: string) {
 }
 
 const same = (a: NetState, b: NetState) =>
-  a.r === b.r && a.d === b.d && a.m === b.m && a.f === b.f && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
+  a.r === b.r &&
+  a.d === b.d &&
+  a.m === b.m &&
+  a.f === b.f &&
+  a.o === b.o &&
+  a.c === b.c &&
+  Math.abs((a.v ?? 0) - (b.v ?? 0)) < 0.02 &&
+  Math.abs(a.x - b.x) < 0.5 &&
+  Math.abs(a.y - b.y) < 0.5;
 
 // Opens the line for a named visitor; returns how to close it. Safe to call once per page.
 export function connect(name: string) {
@@ -178,14 +192,21 @@ export function connect(name: string) {
     sentAt = clock();
   };
 
-  const now = (): NetState => ({
-    r: presence.realm,
-    x: Math.round(presence.x * 10) / 10,
-    y: Math.round(presence.y * 10) / 10,
-    d: presence.dir,
-    m: presence.mode,
-    f: presence.form,
-  });
+  const now = (): NetState => {
+    const s: NetState = {
+      r: presence.realm,
+      x: Math.round(presence.x * 10) / 10,
+      y: Math.round(presence.y * 10) / 10,
+      d: presence.dir,
+      m: presence.mode,
+      f: presence.form,
+    };
+    if (presence.room) s.o = presence.room;
+    const c = coffeeNow();
+    if (c && (s.m === 'walk' || s.m === 'sit')) s.c = c;
+    if (s.m === 'caught') s.v = Math.round(presence.along * 100) / 100;
+    return s;
+  };
 
   // Out: the presence, whenever it has changed, at most STATE_HZ times a second.
   const tick = () => {
@@ -214,6 +235,11 @@ export function connect(name: string) {
     ws.send(JSON.stringify({ t: 'say', text }));
     return true;
   };
+  events.line((k) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({ t: 'wake', k }));
+    return true;
+  });
 
   open();
   frame = requestAnimationFrame(tick);
@@ -221,6 +247,7 @@ export function connect(name: string) {
   return () => {
     closed = true;
     speak = null;
+    events.line(null);
     cancelAnimationFrame(frame);
     clearInterval(ping);
     clearTimeout(retryTimer);
