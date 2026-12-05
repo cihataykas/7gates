@@ -9,8 +9,9 @@ export type WorldId = GateWorldId;
 
 export type Obstacle = { x: number; y: number; rx: number; ry: number };
 
-// A place within a world he can walk (the street, the café inside).
-export type Room = { walk: Point[]; obstacles: Obstacle[] };
+// A place within a world he can walk (the street, the café inside). `depth`: how much bigger than the world's own size
+// he is here, from `k0` at y0 (far) to `k1` at y1 (near), for a painting whose floor recedes.
+export type Room = { walk: Point[]; obstacles: Obstacle[]; depth?: { y0: number; k0: number; y1: number; k1: number } };
 
 // A way from one room into another (the café's door and back out), used with E or a click.
 export type Passage = {

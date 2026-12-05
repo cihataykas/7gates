@@ -20,6 +20,8 @@ export class Walker {
   path: Point[] = [];
   moving = false;
   sitting = false;
+  // How much bigger than usual he is here (a nearer room): he walks that much faster, his steps that much longer.
+  size = 1;
   private stride = 0;
   private steppedAt = -1e9;
   // Standing about: the way he faced when he stopped, a glance away and when it ends, and when the next one comes.
@@ -67,10 +69,10 @@ export class Walker {
       this.sitting = false;
       // Full speed on the keys; the joystick walks as fast as it is tilted.
       const len = Math.hypot(input.x, input.y);
-      const pace = (Math.min(1, len) / len) * SPEED * dt;
+      const pace = (Math.min(1, len) / len) * SPEED * this.size * dt;
       this.pos = nav.slide(this.pos, input.x * pace, input.y * pace);
     } else if (this.path.length) {
-      let budget = SPEED * dt;
+      let budget = SPEED * this.size * dt;
       while (budget > 0 && this.path.length) {
         const next = this.path[0];
         const d = Math.hypot(next.x - this.pos.x, next.y - this.pos.y);
@@ -95,7 +97,7 @@ export class Walker {
     this.moving = moved > 0.01;
     if (this.moving) {
       this.steppedAt = now();
-      this.stride += moved;
+      this.stride += moved / this.size;
       // Vertical rows read better on the stairway's diagonals, so prefer them unless clearly sideways.
       this.dir = Math.abs(dx) > Math.abs(dy) * 1.3 ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down';
     }
@@ -110,7 +112,7 @@ export class Walker {
     this.moving = moved > 0.01;
     if (this.moving) {
       this.steppedAt = now();
-      this.stride += moved;
+      this.stride += moved / this.size;
     }
   }
 

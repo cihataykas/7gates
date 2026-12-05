@@ -1,12 +1,15 @@
 import * as sfx from '../../audio/sfx';
-import { actor, at, dotted, frameAt, frames, paint, rows, strip, weather } from './kit';
+import { actor, at, clamp01, dotted, frameAt, frames, paint, rows, seeded, strip, weather } from './kit';
 import { PALETTES } from './palettes.generated';
 import type { WorldDef } from './types';
 
-// The meadow's gate: inside a steam train's carriage, running along the coast at sunset. Through its wide windows,
-// nothing in the way: the sun going down into the open sea, its light trembling on the water, and the beach close
-// by sliding past (wet sand, surf, dunes, now and then a palm). On the sofas a few passengers ride along: two asleep,
-// one reading, two with music in their ears, one with his tea.
+// The meadow's gate: inside a steam train's carriage at sunset. Through its wide windows, nothing in the way: the
+// coast (the sun going down into the open sea, its light trembling on the water, the beach close by sliding past),
+// or the country (far mountains slowly, hills faster, trackside trees in a rush). Between the two the line runs
+// through a mountain: the tunnel's carved portal comes along the windows, the dark closes over them (a lamp in the
+// wall flicking past now and then), and the far portal lets the light back in on the other landscape. On the sofas a
+// few passengers ride along: two asleep, one reading, two with music in their ears, one with his tea; he can sit
+// down with them.
 
 const LOOP = 96;
 // The view: the sea's horizon (realm y), and how many times the shore comes round in a loop.
@@ -23,12 +26,20 @@ const PASSENGERS = [
 ];
 // Seated on the sofas: feet on the floor in front of them, hips on the cushion, heads at the backrest's top.
 const SEAT = { feet: 768, height: 290 };
-// The free places on the sofas he can sit in (realm px, where he sits), and the tunnels: how often, how long.
+// The free places on the sofas he can sit in (realm px, where he stands to; he sits on the sofa behind).
 const FREE = [
-  { x: 105, y: 792 },
+  { x: 110, y: 792 },
   { x: 1590, y: 792 },
 ];
-const TUNNEL = { every: [45, 80], len: 4.2 };
+// Him sitting down (hero_sit: standing, halfway down, seated, seated at ease), as tall as the passengers make him:
+// how long each step of sitting down takes, and how he rests once down (seated, at ease, in turn).
+const SIT = { height: 372, down: [0.16, 0.36], rest: [5, 3] };
+// The tunnel: when the first comes (s) and how long between them; how fast its walls pass (realm px/s, the shore's
+// pace); where its portal painting is (y, width; its left 40% is open air) and how long the dark between the
+// portals is (realm px).
+const TUNNEL = { first: 22, every: [40, 55], speed: 370, y: 30, w: 800, dark: 2400 };
+// The windows (realm px), for how much of them the tunnel covers.
+const WINDOWS = { x0: 66, x1: 1605, y0: 150, y1: 460 };
 // How near (realm px) a passenger notices him, and how long he must linger by a sleeper to wake them.
 const NOTICE = { near: 150, wake: 1.4, awake: 5 };
 
@@ -44,7 +55,9 @@ export const train: WorldDef = {
     [1, '#2a1a14'],
   ],
   palette: PALETTES.train,
-  ring: { x: 545, y: 836, rx: 50, ry: 76 },
+  // He is as big as the passengers on the sofas.
+  heroScale: 3.1,
+  ring: { x: 545, y: 790, rx: 78, ry: 122 },
   // In the carriage, in front of its painting.
   ringOrder: 11,
   arrive: { x: 700, y: 885 },
@@ -62,7 +75,7 @@ export const train: WorldDef = {
   },
   surface: 'carpet',
   build: async (ctx) => {
-    await Promise.all([
+    const [coast, shore, far, mid, near] = await Promise.all([
       // Far off, the sky and the sea stand still (the sun with them); only the water moves, slowly, as open sea does.
       paint(ctx, 'coast', at(-317, VIEW.horizon - 313, 1960, rows(0.38, 0.72)), {
         pitch: 3,
@@ -72,9 +85,20 @@ export const train: WorldDef = {
       }),
       // Close by, the beach rushes past (several copies of the strip make a view longer than the windows).
       strip(ctx, 'shore', -300, VIEW.horizon - 90, 456, 6, { pitch: 3, order: 2, crop: rows(0.45, 1), motion: { kind: 'scroll', tiles: VIEW.shore } }),
+      // The country: several copies of each strip side by side make a view longer than the windows; `tiles` is how
+      // many such views slide past in a loop (whole numbers, so the loop closes).
+      strip(ctx, 'far', -300, -20, 853, 3, { pitch: 4, order: 1, crop: rows(0.05, 0.8), motion: { kind: 'scroll', tiles: 1 } }),
+      strip(ctx, 'mid', -300, 250, 513, 5, { pitch: 3, order: 2, crop: rows(0.4, 1), motion: { kind: 'scroll', tiles: 3 } }),
+      strip(ctx, 'near', -300, 100, 517, 5, { pitch: 3, order: 4, motion: { kind: 'scroll', tiles: 10 } }),
     ]);
     // The sun's path on the water, glittering.
-    weather(ctx, { kind: 'bubble', count: 160, area: { x: 60, y: VIEW.horizon + 4, w: 1550, h: 70 }, colors: ['#fff1b8', '#ffd27a'], order: 1.5, pitch: 2.5, glow: true });
+    const glitter = weather(ctx, { kind: 'bubble', count: 160, area: { x: 60, y: VIEW.horizon + 4, w: 1550, h: 70 }, colors: ['#fff1b8', '#ffd27a'], order: 1.5, pitch: 2.5, glow: true });
+    const lands = [
+      [coast, shore, glitter],
+      [far, mid, near],
+    ];
+    let land = 0;
+    lands[1].forEach((l) => (l.vis.value = 0));
     await paint(ctx, 'carriage', at(-30, -130, 1732), { pitch: 3, order: 10 });
     const sheets = await Promise.all(PASSENGERS.map((p) => frames(ctx, p.sheet, p.row, 4, SEAT.height, 2.5)));
     const people = PASSENGERS.map((p, i) => {
@@ -82,31 +106,79 @@ export const train: WorldDef = {
       fig.order = 10.5 + i * 1e-4;
       return { p, fig, frames: sheets[i], last: -1, next: 4 + i * 3.1, linger: 0, woke: -100 };
     });
-    // The dark of a tunnel over the windows (the carriage is drawn over it, so only the glass goes black).
-    const dark: [number, number, string][] = [];
-    for (let y = 0; y < 520; y += 6) for (let x = 0; x < 1740; x += 6) dark.push([x, y, (x / 6 + y / 6) % 7 === 0 ? '#2a1a12' : '#0b0706']);
-    const tunnel = dotted(ctx, dark, 6);
-    tunnel.order = 5;
-    const tun = { next: TUNNEL.every[0] * 0.5, at: -100 };
+    // The tunnel, passing the windows as one long thing (the carriage is drawn over it, so only the glass shows it):
+    // the portal coming in, the dark inside the mountain (its rough wall, a lamp in it now and then), the far portal.
+    const portalH = (TUNNEL.w * 683) / 1024;
+    const [entry, exit] = await Promise.all([
+      paint(ctx, 'tunnel', { x: 0, y: TUNNEL.y, w: TUNNEL.w, h: portalH }, { pitch: 3, order: 5 }),
+      paint(ctx, 'tunnel', { x: 0, y: TUNNEL.y, w: TUNNEL.w, h: portalH }, { pitch: 3, order: 5, flip: true }),
+    ]);
+    const wall: [number, number, string][] = [];
+    const stone = seeded(7);
+    for (let y = 0; y < portalH; y += 6)
+      for (let x = -12; x < TUNNEL.dark + 12; x += 6) {
+        const v = stone();
+        wall.push([x, y, v < 0.08 ? '#2a1a12' : v < 0.22 ? '#140c08' : '#0a0605']);
+      }
+    const dark = dotted(ctx, wall, 6);
+    dark.order = 5;
+    // The lamps in the wall: a warm glow each, every so far along.
+    const glow: [number, number, string][] = [];
+    for (let x = 500; x < TUNNEL.dark - 200; x += 700)
+      for (let dy = -30; dy <= 30; dy += 6)
+        for (let dx = -30; dx <= 30; dx += 6) {
+          const r = Math.hypot(dx, dy);
+          if (r <= 30) glow.push([x + dx, 170 + dy, r < 9 ? '#ffe6a8' : r < 18 ? '#ffb347' : '#7a4318']);
+        }
+    const lamps = dotted(ctx, glow, 6, undefined, { glow: true });
+    lamps.order = 5.1;
+    const tun = { next: TUNNEL.first, at: -100, swapped: true, roared: true };
+    const tunnelLen = (TUNNEL.w * 2 + TUNNEL.dark + WINDOWS.x1) / TUNNEL.speed;
     const seat = { on: -1, at: -100 };
+    const sit = await frames(ctx, 'hero_sit', 0, 4, SIT.height, 2.5);
+    const sitter = actor(ctx, sit, 2.5, SIT.height);
+    sitter.order = 10.5 - 1e-4;
     // A ship somewhere out on the sunset sea, its horn faint over the rails.
     let horned = 35 + Math.random() * 30;
     return {
       update: ({ t, dt, hero, present, use }) => {
-        // Now and then the line runs into a tunnel: the windows go black (lamps flicking past), the roar shuts in.
+        // Now and then the line runs into a tunnel: its portal comes along the windows, the dark closes over them and
+        // the roar shuts in; in the dark the landscape changes, and the far portal opens on the other one.
         if (t >= tun.next) {
           tun.at = t;
-          tun.next = t + TUNNEL.every[0] + Math.random() * (TUNNEL.every[1] - TUNNEL.every[0]);
-          sfx.tunnel(TUNNEL.len);
+          tun.swapped = tun.roared = false;
+          tun.next = t + tunnelLen + TUNNEL.every[0] + Math.random() * (TUNNEL.every[1] - TUNNEL.every[0]);
         }
+        // Where the entry portal's painting starts (realm x); the dark after it, the far portal after that.
+        const px = WINDOWS.x1 + 120 - (t - tun.at) * TUNNEL.speed;
+        const darkFrom = px + TUNNEL.w;
+        const darkTo = darkFrom + TUNNEL.dark;
+        const running = t - tun.at < tunnelLen;
+        entry.points.position.x = running ? px : -9999;
+        exit.points.position.x = running ? darkTo : -9999;
+        dark.set(darkFrom, TUNNEL.y, 1, running ? 1 : 0);
+        lamps.set(darkFrom, TUNNEL.y, 1, running ? 1 : 0);
+        // How much of the windows the tunnel has closed over (from the entry portal's stone to the far one's).
+        const shut0 = px + TUNNEL.w * 0.4;
+        const shut1 = darkTo + TUNNEL.w * 0.6;
+        const cover = running ? clamp01((Math.min(WINDOWS.x1, shut1) - Math.max(WINDOWS.x0, shut0)) / (WINDOWS.x1 - WINDOWS.x0)) : 0;
+        // Its roar from the moment the portal reaches the glass until the far one has passed.
+        if (running && !tun.roared && px + TUNNEL.w * 0.4 < WINDOWS.x1) {
+          tun.roared = true;
+          sfx.tunnel((TUNNEL.dark + TUNNEL.w) / TUNNEL.speed);
+        }
+        // In the dark, the other landscape.
+        if (running && !tun.swapped && darkFrom < WINDOWS.x0 && darkTo > WINDOWS.x1) {
+          tun.swapped = true;
+          lands[land].forEach((l) => (l.vis.value = 0));
+          land = 1 - land;
+          lands[land].forEach((l) => (l.vis.value = 1));
+        }
+        const inTunnel = cover;
         if (t > horned) {
           horned = t + 70 + Math.random() * 50;
           sfx.horn(-0.4, 0.45);
         }
-        const tu = t - tun.at;
-        const inTunnel = tu < TUNNEL.len ? Math.min(1, tu / 0.25, (TUNNEL.len - tu) / 0.35) : 0;
-        const lamp = inTunnel > 0.9 && Math.floor(tu * 3.2) % 3 === 0 ? 0.75 : 1;
-        tunnel.set(-40, VIEW.horizon - 330, 1, inTunnel * lamp);
         // His seat: he sits when he asks to; walking off gets him up.
         const free = FREE.findIndex((s) => Math.hypot(hero.x - s.x, hero.y - s.y) < 110);
         let face: 'down' | undefined;
@@ -116,11 +188,20 @@ export const train: WorldDef = {
           hero.x = FREE[free].x;
           hero.y = FREE[free].y;
           face = 'down';
-          sfx.sofa(true);
+          window.setTimeout(() => sfx.sofa(true), SIT.down[1] * 1000);
         } else if (seat.on >= 0 && Math.hypot(hero.x - FREE[seat.on].x, hero.y - FREE[seat.on].y) > 4) {
           seat.on = -1;
           sfx.sofa(false);
         }
+        // Seated he is drawn as the passengers are, on the sofa behind where he stood: down in a few steps, then at
+        // rest, now and then easing back with his eyes shut.
+        if (seat.on >= 0) {
+          const u = t - seat.at;
+          const rest = (u - SIT.down[1]) % (SIT.rest[0] + SIT.rest[1]);
+          const f = u < SIT.down[0] ? 0 : u < SIT.down[1] ? 1 : rest < SIT.rest[0] ? 2 : 3;
+          sitter.show(sit[f]);
+          sitter.set(FREE[seat.on].x, SEAT.feet, 1, 1);
+        } else sitter.set(-999, SEAT.feet, 1, 0);
         // The passengers, and the little sounds they make. They look up at him when he comes close; a sleeper he
         // stands over too long wakes with a start, looks about, and drifts off again.
         for (const h of people) {
@@ -160,6 +241,7 @@ export const train: WorldDef = {
           lift: -knock * 1.6 + Math.sin(t * 2.3) * 0.6,
           lit: { tint: [1.1 * sun, 0.9 * sun, 0.76 * sun + inTunnel * 0.08] },
           sit: sitting,
+          hidden: sitting,
           face,
           offer: !sitting && free >= 0 ? { at: FREE[free], reach: 110, label: 'sit down', hint: { x: FREE[free].x, y: FREE[free].y - 200 } } : undefined,
         };

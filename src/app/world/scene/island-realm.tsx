@@ -19,6 +19,8 @@ import { BODY_CENTER, burstPoints, canvasPoints, imageCanvas, morphPoints, ORB, 
 import { chunkMaterial, glowMaterial, markerMaterial, pedestalMaterial, readAlpha, spriteMaterial } from './materials';
 import { NavGrid } from './nav';
 import { renderScale } from '../../particles/engine/render-scale';
+import { coffeeSteam, holdCoffee } from './coffee';
+import { COFFEE } from './coffee.generated';
 import { heroFx, poseHero, WANDERER_SCARF_SRC } from './hero-fx';
 import { fitScale, HERO_SCALE, realmLocal, realmToScreen, screenToRealm, takeLeave, useRealmInput } from './realm-common';
 import { markDrawn, useRealm, type IslandRealmId } from './realm-store';
@@ -98,7 +100,7 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
   const land = LANDS[content.land];
   const door = content.door;
   const urls = useMemo(
-    () => [land.src, SKY_CLEAR_SRC, SPRITES.clouds_front.src, WANDERER.src, WANDERER_SCARF_SRC, ...(door?.gate ? [door.gate.src] : [])],
+    () => [land.src, SKY_CLEAR_SRC, SPRITES.clouds_front.src, WANDERER.src, WANDERER_SCARF_SRC, COFFEE.src, COFFEE.scarf, ...(door?.gate ? [door.gate.src] : [])],
     [land.src, door],
   );
   const textures = useTexture(urls);
@@ -110,8 +112,8 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
   const bookOpen = () => !useRealm.getState().book.open;
   const input = useRealmInput(bookOpen);
 
-  const { mats, geo, sheet } = useMemo(() => {
-    const [landTex, skyTex, cloudTex, heroTex, scarfTex, gateTex] = textures;
+  const { mats, geo, sheet, looks } = useMemo(() => {
+    const [landTex, skyTex, cloudTex, heroTex, scarfTex, cupTex, cupScarfTex, gateTex] = textures;
     for (const t of [skyTex, cloudTex]) {
       t.wrapS = THREE.MirroredRepeatWrapping;
       t.needsUpdate = true;
@@ -128,6 +130,7 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
     const hero = spriteMaterial(heroTex, 'scarf');
     hero.uniforms.uMask.value = scarfTex;
     return {
+      looks: { own: { cup: heroTex, mask: scarfTex }, coffee: { cup: cupTex, mask: cupScarfTex } },
       mats: {
         sky: sunlit(spriteMaterial(skyTex, 'sunlit'), SKY, 520, 0.85),
         clouds: sunlit(spriteMaterial(cloudTex, 'sunlit'), CLOUDS, 700, 0.7),
@@ -156,6 +159,9 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
   // His shadow and the dust at his feet.
   const feetFx = useMemo(() => heroFx(), []);
   useEffect(() => () => feetFx.dispose(), [feetFx]);
+  // The steam off his coffee, if he has one from the city's café.
+  const steam = useMemo(() => coffeeSteam(), []);
+  useEffect(() => () => steam.dispose(), [steam]);
   useEffect(() => () => vortex?.dispose(), [vortex]);
 
   useEffect(
@@ -705,14 +711,23 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
       px: scale * zoom * (renderScale.value || three.viewport.dpr),
       dt,
     });
+    let cupAt: ReturnType<typeof holdCoffee> = null;
     if (hero.current) {
       hero.current.visible = onFoot;
       poseHero(mats.hero, w);
+      cupAt = holdCoffee(mats.hero, w, looks.own, looks.coffee);
       const tall = WANDERER.cellH * HERO_SCALE;
       hero.current.scale.set(WANDERER.cellW * HERO_SCALE, tall, 1);
       hero.current.position.set(fx, fy + 2 + tall / 2, 0);
       hero.current.renderOrder = 100 + w.pos.y / 10000;
     }
+    steam.update(
+      cupAt && onFoot ? { ...cupAt, x: fx + cupAt.x * HERO_SCALE, y: fy + 2 + cupAt.y * HERO_SCALE } : null,
+      HERO_SCALE,
+      100 + w.pos.y / 10000,
+      scale * zoom * (renderScale.value || three.viewport.dpr),
+      dt,
+    );
     s.flash = approach(s.flash, 0, 0.02, delta);
     const glowing = s.mode !== 'walk';
     if (aura.current) {
@@ -792,6 +807,7 @@ export default function IslandRealm({ id }: { id: IslandRealmId }) {
         {vortex && <primitive object={vortex.points} renderOrder={door?.gate ? 100 + door.gate.y / 10000 + 1e-6 : 5.5} />}
         <primitive object={feetFx.shadow} />
         <primitive object={feetFx.dust} />
+        <primitive object={steam.points} />
         <PeersView realm={id} body={mats.hero} local={realmLocal} scale={HERO_SCALE} order={(y) => 100 + y / 10000} />
         <mesh ref={hero} material={mats.hero} visible={false}>
           <planeGeometry />

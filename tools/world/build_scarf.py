@@ -7,19 +7,22 @@ Writes  public/world/sprites/wanderer_scarf.png      (same size; lossless)
                   scarf and a margin around its free part (the room the ripple moves it into); 0 where it lies on him,
                   so the knot at his neck never moves and nothing of his body under it is ever uncovered.
 
-Usage: python3 tools/world/build_scarf.py
+Usage: python3 tools/world/build_scarf.py           (wanderer.webp)
+       python3 tools/world/build_scarf.py coffee    (wanderer_coffee.webp → wanderer_coffee_scarf.png)
 """
 
 from pathlib import Path
 
 import re
+import sys
 
 import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "public/world/sprites/wanderer.webp"
-OUT = ROOT / "public/world/sprites/wanderer_scarf.png"
+_SUFFIX = f"_{sys.argv[1]}" if len(sys.argv) > 1 else ""
+SRC = ROOT / f"public/world/sprites/wanderer{_SUFFIX}.webp"
+OUT = ROOT / f"public/world/sprites/wanderer{_SUFFIX}_scarf.png"
 _SHEET = re.search(r"WANDERER = \{[^}]*cellW: (\d+), cellH: (\d+)", (ROOT / "src/app/world/scene/sprites.generated.ts").read_text())
 CELL_W, CELL_H = int(_SHEET.group(1)), int(_SHEET.group(2))
 REACH = 34.0  # px from his body at which a pixel counts as the very end of the scarf

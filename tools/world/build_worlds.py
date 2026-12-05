@@ -66,6 +66,8 @@ WORLD_ART = {
         "walk_f": ("frames", 2, 6, "feet"),
         "walk_g": ("frames", 2, 6, "feet"),
         "walk_h": ("frames", 2, 6, "feet"),
+        "barista": ("frames", 2, 4, "feet"),
+        "counter": ("keyed",),
     },
     "forest": {"scene": ("full",), "monkey_a": ("frames", 2, 6, "feet"), "monkey_b": ("frames", 2, 6, "feet")},
     "beach": {"sea": ("full",), "sand": ("keyed",), "gulls": ("frames", 2, 6, "center", "beach_flyers", [0]), "ships": ("sheet", 2, 2)},
@@ -75,6 +77,11 @@ WORLD_ART = {
         "carriage": ("keyed",),
         "coast": ("full",),
         "shore": ("strip", True),
+        "hero_sit": ("frames", 1, 4, "feet"),
+        "tunnel": ("keyed",),
+        "far": ("strip", False),
+        "mid": ("strip", True),
+        "near": ("strip", True),
     },
 }
 # Raw file names: <world>_<name>.png, except where the prompt named them otherwise.

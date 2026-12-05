@@ -12,6 +12,8 @@ import { shapeOffset } from '../../particles/engine/shape-offset';
 import { controls, floatLabel, keyHint, nameTag } from './controls';
 import { useDialog } from './dialog-store';
 import { BODY_CENTER, burstPoints, morphPoints, ORB, orbPoints, silhouette } from './light';
+import { coffeeSteam, holdCoffee } from './coffee';
+import { COFFEE } from './coffee.generated';
 import { heroFx, poseHero, WANDERER_SCARF_SRC } from './hero-fx';
 import { glowMaterial, readAlpha, spriteMaterial } from './materials';
 import { NavGrid } from './nav';
@@ -129,7 +131,8 @@ const approach = (current: number, target: number, rate: number, delta: number) 
   current + (target - current) * (1 - Math.pow(rate, delta));
 
 export default function QuantumRealm() {
-  const [heroTex, skyTex, scarfTex] = useTexture([WANDERER.src, SPRITES.sky.src, WANDERER_SCARF_SRC]);
+  const [heroTex, skyTex, scarfTex, cupTex, cupScarfTex] = useTexture([WANDERER.src, SPRITES.sky.src, WANDERER_SCARF_SRC, COFFEE.src, COFFEE.scarf]);
+  const looks = useMemo(() => ({ own: { cup: heroTex, mask: scarfTex }, coffee: { cup: cupTex, mask: cupScarfTex } }), [heroTex, scarfTex, cupTex, cupScarfTex]);
   const size = useThree((s) => s.size);
   const nav = useMemo(
     () => new NavGrid({ ...REALM, areas: [WALK], obstacles: [{ x: SAGE_AT.x, y: SAGE_AT.y - 8, rx: 92, ry: 30 }], corridors: [] }),
@@ -159,6 +162,9 @@ export default function QuantumRealm() {
   // His shadow and the dust at his feet.
   const feetFx = useMemo(() => heroFx(), []);
   useEffect(() => () => feetFx.dispose(), [feetFx]);
+  // The steam off his coffee, if he has one from the city's café.
+  const steam = useMemo(() => coffeeSteam(), []);
+  useEffect(() => () => steam.dispose(), [steam]);
   const field = useMemo(
     () => quantumField({ horizon: HORIZON, sage: SAGE_AT, atom: ATOM, portal: RING, sky: skyTex }),
     [skyTex],
@@ -507,6 +513,14 @@ export default function QuantumRealm() {
       hero.current.visible = s.mode !== 'enter' && s.mode !== 'condense' && s.mode !== 'door';
       const [fx, fy] = realmLocal(w.pos.x, w.pos.y);
       poseHero(mats.hero, w);
+      const cupAt = holdCoffee(mats.hero, w, looks.own, looks.coffee);
+      steam.update(
+        cupAt && hero.current.visible && inRing < 0.6 ? { ...cupAt, x: fx + cupAt.x * k, y: fy + 2 + cupAt.y * k } : null,
+        k,
+        order,
+        scale * zoom * (renderScale.value || three.viewport.dpr),
+        dt,
+      );
       const tall = WANDERER.cellH * k;
       hero.current.scale.set(WANDERER.cellW * k, tall, 1);
       hero.current.position.set(fx, fy + 2 + tall / 2, 0);
@@ -563,6 +577,7 @@ export default function QuantumRealm() {
         </mesh>
         <primitive object={feetFx.shadow} />
         <primitive object={feetFx.dust} />
+        <primitive object={steam.points} />
         <PeersView
           realm="quantum"
           body={mats.hero}

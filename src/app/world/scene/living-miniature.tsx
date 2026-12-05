@@ -16,6 +16,8 @@ import { chunkMaterial, glowMaterial, markerMaterial, readAlpha, spriteMaterial,
 import { NavGrid } from './nav';
 import { OCCLUDERS, PLATFORM_KINDS, SPRITES, STEPS, WANDERER, type SpriteDef } from './sprites.generated';
 import { fitScale, HERO_SCALE, realmLocal } from './realm-common';
+import { coffeeSteam, holdCoffee } from './coffee';
+import { COFFEE } from './coffee.generated';
 import { heroFx, poseHero, WANDERER_SCARF_SRC } from './hero-fx';
 import { renderScale } from '../../particles/engine/render-scale';
 import { REALMS } from './content';
@@ -321,6 +323,8 @@ export default function LivingMiniature() {
       WANDERER.src,
       WANDERER.sit.src,
       WANDERER_SCARF_SRC,
+      COFFEE.src,
+      COFFEE.scarf,
       TREE_MASK_SRC,
       SKY_CLEAR_SRC,
       ...ISLAND_GATES.map((g) => g.src),
@@ -331,7 +335,7 @@ export default function LivingMiniature() {
   const size = useThree((s) => s.size);
   const nav = useMemo(() => new NavGrid(), []);
 
-  const { mats, alpha } = useMemo(() => {
+  const { mats, alpha, looks } = useMemo(() => {
     const tex = (src: string) => textures[urls.indexOf(src)];
     // The sky's cloud sea and the near clouds drift sideways; their textures mirror at the edges.
     for (const src of [SKY_CLEAR_SRC, SPRITES.sky.src, SPRITES.clouds_front.src]) {
@@ -389,6 +393,10 @@ export default function LivingMiniature() {
         aura: glowMaterial('#ffd36b', 0),
         lanterns: LANTERNS.map(() => glowMaterial('#ffb347', 0)),
         clouds: sunlit(spriteMaterial(tex(SPRITES.clouds_front.src), 'sunlit'), CLOUDS_DEF, 700, 0.7),
+      },
+      looks: {
+        own: { cup: tex(WANDERER.src), mask: tex(WANDERER_SCARF_SRC) },
+        coffee: { cup: tex(COFFEE.src), mask: tex(COFFEE.scarf) },
       },
       alpha: {
         sun: readAlpha(tex(SPRITES.sun.src)),
@@ -459,6 +467,9 @@ export default function LivingMiniature() {
   // His shadow and the dust at his feet.
   const feetFx = useMemo(() => heroFx(), []);
   useEffect(() => () => feetFx.dispose(), [feetFx]);
+  // The steam off his coffee, if he has one from the city's café.
+  const steam = useMemo(() => coffeeSteam(), []);
+  useEffect(() => () => steam.dispose(), [steam]);
   const keys = useRef(new Set<string>());
   const touch = useMemo(isTouch, []);
   const pointer = useRef({ x: 0, y: 0, nx: 0, ny: 0, sx: 0, sy: 0, inside: false, down: false, space: false, spaceHeld: false, shift: false });
@@ -1375,6 +1386,14 @@ export default function LivingMiniature() {
       mats.wanderer.uniforms.uOpacity.value = progress(t, HERO_AT, 0.15);
       // His body moves in the frame; walking, the scarf streams harder.
       poseHero(mats.wanderer, w);
+      const cupAt = holdCoffee(mats.wanderer, w, looks.own, looks.coffee);
+      steam.update(
+        cupAt && wanderer.current.visible ? { ...cupAt, x: fx + cupAt.x * (1 + squash * 0.6), y: fy + 2 + dropIn * 90 + cupAt.y * (1 - squash) } : null,
+        1,
+        SORTED_BASE + w.pos.y / 10000,
+        g.scale.x * (renderScale.value || three.viewport.dpr),
+        dt,
+      );
     }
     const fallen = s.mode === 'fall' && s.ground ? Math.max(0, s.ground.y - w.pos.y) : s.mode === 'fall' ? 400 : 0;
     feetFx.update({
@@ -1502,6 +1521,7 @@ export default function LivingMiniature() {
 
         <primitive object={feetFx.shadow} />
         <primitive object={feetFx.dust} />
+        <primitive object={steam.points} />
         <PeersView
           realm="world"
           body={mats.wanderer}

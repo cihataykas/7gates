@@ -10,6 +10,8 @@ import { renderScale } from '../../particles/engine/render-scale';
 import { shapeOffset } from '../../particles/engine/shape-offset';
 import PeersView from '../net/peers-view';
 import { setPresence } from '../net/presence';
+import { coffeeSteam, holdCoffee } from './coffee';
+import { COFFEE } from './coffee.generated';
 import { controls, floatLabel, isTouch, keyHint, nameTag } from './controls';
 import { useDialog } from './dialog-store';
 import { heroFx, poseHero, WANDERER_SCARF_SRC } from './hero-fx';
@@ -39,6 +41,9 @@ const INTERACT = { ring: 110 };
 type Mode = 'wait' | 'arrive' | 'enter' | 'condense' | 'walk' | 'leaving' | 'door';
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+// How much bigger he is in a room at this depth (a painting whose floor recedes: bigger nearer the eye).
+const roomScale = (r: { depth?: { y0: number; k0: number; y1: number; k1: number } }, y: number) =>
+  r.depth ? r.depth.k0 + (r.depth.k1 - r.depth.k0) * clamp01((y - r.depth.y0) / (r.depth.y1 - r.depth.y0)) : 1;
 const easeOutCubic = (v: number) => 1 - Math.pow(1 - v, 3);
 const easeInOut = (v: number) => (v < 0.5 ? 2 * v * v : 1 - Math.pow(-2 * v + 2, 2) / 2);
 const approach = (current: number, target: number, rate: number, delta: number) =>
@@ -47,7 +52,8 @@ const approach = (current: number, target: number, rate: number, delta: number) 
 export default function WorldRealm({ def }: { def: WorldDef }) {
   // How big he is here: the realms' size, larger where the painting is nearer (a street, people his own height).
   const heroScale = HERO_SCALE * (def.heroScale ?? 1);
-  const [heroTex, scarfTex, skyTex] = useTexture([WANDERER.src, WANDERER_SCARF_SRC, SPRITES.sky.src]);
+  const [heroTex, scarfTex, skyTex, cupTex, cupScarfTex] = useTexture([WANDERER.src, WANDERER_SCARF_SRC, SPRITES.sky.src, COFFEE.src, COFFEE.scarf]);
+  const looks = useMemo(() => ({ own: { cup: heroTex, mask: scarfTex }, coffee: { cup: cupTex, mask: cupScarfTex } }), [heroTex, scarfTex, cupTex, cupScarfTex]);
   const size = useThree((s) => s.size);
   const ring = def.ring;
   const main = Object.keys(def.rooms)[0];
@@ -74,6 +80,9 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
   // His breath, white in the cold.
   const breathFx = useMemo(() => heroFx([0.95, 0.97, 1, 0.6]), []);
   useEffect(() => () => breathFx.dispose(), [breathFx]);
+  // The steam off his coffee, if he has one.
+  const steam = useMemo(() => coffeeSteam(), []);
+  useEffect(() => () => steam.dispose(), [steam]);
   // How the world lights him, eased so nothing about him jumps (but lightning's own flicker).
   const lightNow = useMemo(() => ({ tint: [1, 1, 1], under: [0, 0, 0, 0], shiver: 0, haze: 0, scarf: 1 }), []);
 
@@ -182,6 +191,23 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
     // He used the world's offer (taken by its next frame).
     use: false,
   });
+
+  // In development: go straight through a passage (into the café), and reach him (to walk him by hand).
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'development') return;
+    const dev = window as unknown as { __world?: unknown };
+    dev.__world = {
+      go: (to: string) => {
+        const p = def.passages?.find((q) => q.to === to);
+        if (p) Object.assign(live.current, { passage: p, passAt: live.current.now });
+      },
+      hero: walker.current,
+      use: () => (live.current.use = true),
+    };
+    return () => {
+      delete dev.__world;
+    };
+  }, [def]);
 
   const leave = () => {
     const s = live.current;
@@ -440,10 +466,12 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
     if (s.mode === 'walk') w.idle(null);
 
     // His name over his head (over the light while it flies), and what the others see of him.
+    const depth = roomScale(def.rooms[s.room], w.pos.y);
+    w.size = depth;
     const asLight = s.mode === 'enter' || s.mode === 'door';
     const head = asLight
       ? realmToScreen({ x: s.orb.x, y: s.orb.y - ORB.radius - 4 }, v)
-      : realmToScreen({ x: w.pos.x, y: w.pos.y - WANDERER.cellH * heroScale + 2 }, v);
+      : realmToScreen({ x: w.pos.x, y: w.pos.y - WANDERER.cellH * heroScale * depth + 2 }, v);
     nameTag.visible = !crossing && !(s.mode === 'enter' && !s.grown) && !(s.mode === 'door' && s.burst) && s.roomFade > 0.5 && !sway.hidden;
     nameTag.x = head.x;
     nameTag.y = head.y;
@@ -453,7 +481,7 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
 
     // Him, his shadow, the glow when the light comes and goes.
     const inRing = s.room === main ? clamp01(1 - Math.hypot(w.pos.x - ring.x, w.pos.y - (ring.y + 40)) / 90) : 0;
-    const k = heroScale * (1 - inRing * 0.5);
+    const k = heroScale * depth * (1 - inRing * 0.5);
     const order = 100 + w.pos.y / 10000;
     const onFoot = s.mode !== 'enter' && s.mode !== 'condense' && s.mode !== 'door';
     feetFx.update({
@@ -468,10 +496,12 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
       px: scale * zoom * (renderScale.value || three.viewport.dpr),
       dt,
     });
+    let cupAt: ReturnType<typeof holdCoffee> = null;
+    const [fx, fy] = realmLocal(w.pos.x, w.pos.y);
     if (hero.current) {
       hero.current.visible = onFoot && !sway.hidden;
-      const [fx, fy] = realmLocal(w.pos.x, w.pos.y);
       poseHero(mats.hero, w);
+      cupAt = holdCoffee(mats.hero, w, looks.own, looks.coffee);
       // Sitting (on the train's sofa): lower, his legs folded under him.
       const tall = WANDERER.cellH * k * (sway.sit ? 0.8 : 1);
       hero.current.scale.set(WANDERER.cellW * k, tall, 1);
@@ -500,6 +530,8 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
         breathFx.puff(fx + face * 9 * k, fy + tall * 0.8, 5, k * 0.8, 0.5);
       }
     }
+    const showCup = cupAt && hero.current?.visible && s.roomFade > 0.5 && inRing < 0.6;
+    steam.update(showCup && cupAt ? { ...cupAt, x: fx + cupAt.x * k, y: fy + 2 + cupAt.y * k } : null, k, order, scale * zoom * (renderScale.value || three.viewport.dpr), dt);
     breathFx.update({
       feet: { x: 0, y: 0 },
       lift: 0,
@@ -534,6 +566,7 @@ export default function WorldRealm({ def }: { def: WorldDef }) {
           <primitive object={feetFx.shadow} />
           <primitive object={feetFx.dust} />
           <primitive object={breathFx.dust} />
+          <primitive object={steam.points} />
           <PeersView realm={def.id} body={mats.hero} local={realmLocal} scale={heroScale} order={(y) => 100 + y / 10000} />
           <mesh ref={hero} material={mats.hero}>
             <planeGeometry />

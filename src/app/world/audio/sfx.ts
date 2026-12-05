@@ -1097,6 +1097,15 @@ export function coffee(pan: number) {
   tone(e, { freq: 4100, type: 'sine', at: t + 1.95, decay: 0.07, gain: 0.015, pan, verb: 0.2 });
 }
 
+// A sip of hot coffee: a careful slurp, then a swallow.
+export function sip() {
+  const e = live();
+  if (!e) return;
+  const t = e.ctx.currentTime;
+  hiss(e, { at: t, attack: 0.05, decay: 0.35, gain: 0.03, type: 'bandpass', freq: 1500, q: 2.5, sweep: 1.6, pan: 0, verb: 0.05 });
+  tone(e, { freq: 190, type: 'sine', at: t + 0.55, attack: 0.02, decay: 0.12, gain: 0.025, glide: 0.7, pan: 0, verb: 0.05 });
+}
+
 // Sitting down on a sofa (a soft sink and a creak) or getting up.
 export function sofa(down: boolean) {
   const e = live();

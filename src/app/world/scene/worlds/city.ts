@@ -1,5 +1,6 @@
 import * as sfx from '../../audio/sfx';
-import { actor, at, dotted, frames, paint, seeded, weather } from './kit';
+import { hasCoffee, takeCoffee } from '../coffee';
+import { actor, at, dotted, frameAt, frames, paint, seeded, weather } from './kit';
 import { PALETTES } from './palettes.generated';
 import type { WorldDef } from './types';
 
@@ -15,8 +16,21 @@ const MAN = 1.2;
 const WOMAN = 1.1;
 const TALL = [WOMAN, MAN, MAN, WOMAN, MAN, WOMAN, MAN, WOMAN, WOMAN, MAN, WOMAN, MAN, WOMAN, MAN, WOMAN, MAN];
 // People as tall as the doors and café chairs make them; he is drawn to match.
-// The café's counter (where he stands to order, where the prompt floats) and the sparrow's spot on the right window.
-const COUNTER = { at: { x: 816, y: 485 }, hint: { x: 816, y: 330 } };
+// The café's counter: where he stands to order (by the espresso machine, the barista at his side, not hidden behind
+// him) and where the prompt floats; and the sparrow's spot on the right window.
+const COUNTER = { at: { x: 790, y: 480 }, hint: { x: 790, y: 60 } };
+// The barista behind the counter, between the espresso machine and the pastry case (both in front of her, cut out of
+// the painting as `counter`): where her waist meets the counter top, how tall she is from there up. At work she
+// tamps, steams milk, polishes a cup, pours; asked for a coffee she picks one up, holds it, reaches it over the
+// counter to him (when it is his: `give`, seconds in) and waves; then back to work.
+const BARISTA = { x: 949, y: 292, height: 250, work: [0, 0, 1, 1, 2, 3, 3, 2], fps: 0.55 };
+const SERVE = [
+  { frame: 0, until: 1.1 },
+  { frame: 1, until: 2.0 },
+  { frame: 2, until: 3.2 },
+  { frame: 3, until: 4.8 },
+];
+const GIVE = 2.6;
 const BIRD = {
   x: 1420,
   y: 190,
@@ -74,6 +88,8 @@ export const city: WorldDef = {
       ],
     },
     cafe: {
+      // His size here grows from the counter to the front of the room, as the painted people's does.
+      depth: { y0: 460, k0: 1.75, y1: 930, k1: 2.8 },
       walk: [
         { x: 480, y: 460 },
         { x: 1260, y: 460 },
@@ -113,9 +129,10 @@ export const city: WorldDef = {
   ],
   surface: 'stone',
   build: async (ctx) => {
-    const [, , ...cycles] = await Promise.all([
+    const [, , , ...cycles] = await Promise.all([
       paint(ctx, 'street', at(-30, -200, 1732), { pitch: 3, order: 1, room: 'street' }),
       paint(ctx, 'cafe', at(-30, -120, 1732), { pitch: 3, order: 1, room: 'cafe' }),
+      paint(ctx, 'counter', at(-30, -120, 1732), { pitch: 3, order: 2, room: 'cafe' }),
       ...SHEETS.flatMap((sheet) => [0, 1].map((row) => frames(ctx, sheet, row, PERSON.frames, PERSON.height, 2.5))),
     ]);
     const people = Array.from({ length: WALKERS }, (_, i) => {
@@ -130,6 +147,9 @@ export const city: WorldDef = {
       [1430, 360],
     ])
       weather(ctx, { kind: 'ember', count: 26, area: { x: x - 10, y: y - 70, w: 20, h: 70 }, colors: ['#ffffff', '#f3e6d8'], order: 5, pitch: 2.5, speed: 0.12, alpha: 0.45 }, 'cafe');
+    const [work, serve] = await Promise.all([0, 1].map((row) => frames(ctx, 'barista', row, 4, BARISTA.height, 2.5)));
+    const barista = actor(ctx, work, 2.5, BARISTA.height, 'cafe');
+    barista.order = 1.5;
     const rand = seeded(41);
     const walkers = people.map(({ fig, cycle, tall }) => {
       const y = LANES.near + rand() * (LANES.far - LANES.near);
@@ -143,7 +163,8 @@ export const city: WorldDef = {
     const bird = dotted(ctx, BIRD.dots, 3, 'cafe');
     bird.order = 2;
     const perch = { next: 14, at: -100 };
-    let ordered = -100;
+    // When he asked for his coffee (-1: not now).
+    let ordered = -1;
     return {
       update: ({ t, dt, hero, room, present, use }) => {
         // Golden hour on him out on the street; the café's lamps inside.
@@ -160,14 +181,24 @@ export const city: WorldDef = {
           const bx = BIRD.x + (1 - inn) * 160 + out * 200;
           const by = BIRD.y - Math.sin(inn * Math.PI) * 30 * (1 - inn) - out * 120 + peck;
           bird.set(bx, by, -1, u < BIRD.stay + 0.6 ? 1 : 0);
-          // At the counter: a coffee.
-          if (use && t - ordered > 3) {
+          // At the counter: he asks, she makes it and hands it over.
+          const pan = ((BARISTA.x / 1672) * 2 - 1) * 0.8;
+          if (use && ordered < 0 && !hasCoffee()) {
             ordered = t;
-            sfx.coffee(0);
+            sfx.coffee(pan);
           }
+          const served = ordered >= 0 ? t - ordered : -1;
+          if (served >= GIVE && served - dt < GIVE) {
+            takeCoffee();
+            sfx.cup(pan);
+          }
+          const step = served >= 0 ? SERVE.find((s) => served < s.until) : undefined;
+          if (served >= 0 && !step) ordered = -1;
+          barista.show(step ? serve[step.frame] : work[BARISTA.work[frameAt(t, BARISTA.work.length, BARISTA.fps)]]);
+          barista.set(BARISTA.x, BARISTA.y, 1, 1);
           return {
             lit: { tint: [1.04, 0.94, 0.82], under: [1, 0.75, 0.4, 0.12] },
-            offer: t - ordered > 3 ? { at: COUNTER.at, reach: 110, label: 'order a coffee', hint: COUNTER.hint } : undefined,
+            offer: ordered < 0 && !hasCoffee() ? { at: COUNTER.at, reach: 120, label: 'order a coffee', hint: COUNTER.hint } : undefined,
             face: use ? 'up' : undefined,
           };
         }
