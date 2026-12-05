@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
+import { track } from '../analytics';
 import { useParticles } from '../particles/engine/store';
 import WorldAudio, { SoundToggle } from './audio/world-audio';
 import DialogBox from './dialog-box';
@@ -15,6 +16,7 @@ import PixelIcon from './pixel-icon';
 import { BookTurns, ExhibitCard, FloatLabel, RealmBar } from './realm-ui';
 import RotateGate from './rotate-gate';
 import ScreenWeather from './screen-weather';
+import { useRealm } from './scene/realm-store';
 import { THIN_FRAME } from './scene/sprites.generated';
 
 const WorldScene = dynamic(() => import('./world-scene'), { ssr: false });
@@ -42,6 +44,15 @@ export default function PageClient() {
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
+
+  // PostHog (../analytics.tsx): each realm the wanderer goes into.
+  useEffect(
+    () =>
+      useRealm.subscribe((now, before) => {
+        if (now.realm !== before.realm) track('realm_entered', { realm: now.realm, from: before.realm });
+      }),
+    [],
+  );
 
   return (
     <main className="particles-page world-page" data-genesis="true">
