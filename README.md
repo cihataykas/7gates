@@ -39,9 +39,10 @@ npm run world:server
 
 ## Deploying
 
-`main` is deployed by `.github/workflows/deploy.yml` (Cloudflare Worker `seven-gates`, `wrangler.jsonc`); the presence
-server only by hand, with `.github/workflows/world-server.yml`. Both need the `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID` secrets.
+The live site is deployed by its owner. `.github/workflows/deploy.yml` builds every push and pull request; it deploys
+`main` (Cloudflare Worker `seven-gates`, `wrangler.jsonc`) only where the repository has the `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` secrets, so a fork can deploy its own copy by adding them (and its own domain). The presence
+server deploys by hand with `.github/workflows/world-server.yml`.
 
 ## License
 
