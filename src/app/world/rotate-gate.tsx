@@ -27,7 +27,6 @@ const GLYPHS: Record<string, string[]> = {
   ' ': ['..', '..', '..', '..', '..'],
 };
 const CREAM = '#f4e4c1';
-const GOLD = '#e8b04a';
 const SCREEN = '#2b1f4a';
 const GLASS = '#5a4790';
 const DIM = '#9a8a9e';
@@ -75,33 +74,6 @@ function phone(ctx: CanvasRenderingContext2D, ox: number, oy: number, angle: num
       ctx.fillRect(ox + gx * CELL, oy + gy * CELL, CELL, CELL);
     }
   }
-}
-
-// The arrow round the phone: a quarter turn, its head showing the way.
-function arrow(ctx: CanvasRenderingContext2D, ox: number, oy: number, shown: number) {
-  const c = ICON / 2;
-  const r = 12.2;
-  ctx.fillStyle = GOLD;
-  const from = -Math.PI * 0.95;
-  const to = -Math.PI * 0.55;
-  const steps = 14;
-  const end = Math.max(1, Math.round(steps * shown));
-  let last = { gx: 0, gy: 0 };
-  for (let i = 0; i <= end; i++) {
-    const a = from + ((to - from) * i) / steps;
-    const gx = Math.round(c + Math.cos(a) * r - 0.5);
-    const gy = Math.round(c + Math.sin(a) * r - 0.5);
-    ctx.fillRect(ox + gx * CELL, oy + gy * CELL, CELL, CELL);
-    last = { gx, gy };
-  }
-  // The head, pointing on round the turn (to the right, a little down).
-  for (const [dx, dy] of [
-    [-1, -1],
-    [-1, 1],
-    [-2, -2],
-    [-2, 2],
-  ])
-    ctx.fillRect(ox + (last.gx + dx) * CELL, oy + (last.gy + dy) * CELL, CELL, CELL);
 }
 
 export default function RotateGate() {
@@ -164,7 +136,6 @@ export default function RotateGate() {
       ctx.clearRect(0, 0, w, h);
       const ox = Math.round((w - ICON * CELL) / 2);
       phone(ctx, ox, iconY, (-Math.PI / 2) * k);
-      arrow(ctx, ox, iconY, t < 0.25 ? 1 : t < 0.55 ? 1 - k * 0.7 : t < 0.85 ? 0.3 : 1);
       lines.forEach((l, i) => text(ctx, l, w / 2, textY + i * 7 * BIG, BIG, CREAM));
       text(ctx, small, w / 2, smallY, 1, DIM);
       raf = requestAnimationFrame(frame);
