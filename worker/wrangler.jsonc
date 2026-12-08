@@ -8,8 +8,13 @@
   "routes": [{ "pattern": "world.cihataykas.com", "custom_domain": true }],
   "observability": { "enabled": true },
   "vars": {
-    "ALLOWED_ORIGINS": "https://cihataykas.com,https://www.cihataykas.com,https://7gates.cihataykas.com,http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001"
+    "ALLOWED_ORIGINS": "https://cihataykas.com,https://www.cihataykas.com,https://7gates.cihataykas.com,http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001",
+    // A mail to the owner when someone new comes in (src/index.ts, noteJoin); the address it goes to is the NOTIFY_TO
+    // secret, set by the deploy workflow.
+    "NOTIFY_FROM": "7gates@cihataykas.com",
+    "NOTIFY_ORIGINS": "https://cihataykas.com,https://www.cihataykas.com,https://7gates.cihataykas.com"
   },
+  "send_email": [{ "name": "EMAIL" }],
   "durable_objects": {
     "bindings": [{ "name": "ROOM", "class_name": "WorldRoom" }]
   },

@@ -2,7 +2,8 @@
 
 A Cloudflare Worker with one Durable Object, the room (`WorldRoom`, named `world`): the one shared world everyone
 joins, up to 200 travelers. Visitors open a WebSocket at `/v1/world`; the room passes every visitor's state and chat
-on to the others in the same realm and keeps per-realm headcounts. Nothing is stored. Protocol: `src/app/world/net/protocol.ts`.
+on to the others in the same realm and keeps per-realm headcounts. The only thing stored is today's list of who came
+in, for the join mails below. Protocol: `src/app/world/net/protocol.ts`.
 Based on zengarden-pvp (beatthemaster/pvp-worker), without WebRTC: walking and talking need no peer-to-peer link.
 
 ## Local development
@@ -26,3 +27,9 @@ Lives at `https://world.cihataykas.com` (a custom domain on the cihataykas.com C
 - **Turning it on in the site:** once the worker answers, set `NEXT_PUBLIC_WORLD_SERVER=https://world.cihataykas.com`
   for production in Vercel and redeploy the site. Without it the world stays single-player.
 - `ALLOWED_ORIGINS` (wrangler.jsonc) lists the origins that may connect: cihataykas.com, www and local dev.
+- **Join mails:** when someone joins from the live site, the room mails the owner their name through Cloudflare Email
+  Service (the `EMAIL` send_email binding). Joins within a minute share one mail, each visitor counts once a day, and
+  there are at most 40 mails a day. The sender is `NOTIFY_FROM` (an address on the Email Routing domain), the origins
+  that count are `NOTIFY_ORIGINS` (both in wrangler.jsonc), and the recipient is the `NOTIFY_TO` secret: put a verified
+  Email Routing destination address in the `world-server` environment's `NOTIFY_TO` secret and the deploy sets it on
+  the worker. Without it nothing is sent.

@@ -44,6 +44,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.deploy
     runs-on: ubuntu-latest
     environment: world-server
+    env:
+      NOTIFY_TO: ${{ secrets.NOTIFY_TO }}
     defaults:
       run:
         working-directory: worker
@@ -56,6 +58,14 @@ jobs:
           cache-dependency-path: worker/package-lock.json
       - run: npm ci
       - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Join mails go to NOTIFY_TO, an optional environment secret (a verified Email Routing address). Without it the
+      # worker sends nothing.
+      - name: Join mail address
+        if: env.NOTIFY_TO != ''
+        run: printf '%s' "$NOTIFY_TO" | npx wrangler secret put NOTIFY_TO
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
