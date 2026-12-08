@@ -21,7 +21,8 @@ import {
 // (a Durable Object), up to ROOM_CAP people. The room passes each visitor's state on to the others who can see their
 // realm (`sees`: the same realm, and from the sky world every island), passes on what they say to that realm, and keeps everyone's headcounts. Nothing is stored: who is where lives on the sockets themselves
 // (hibernation attachments), and is gone when they close. What is going on in a realm (the demon awake, see EVENTS)
-// is kept in memory for as long as it lasts: when it began, told to everyone there and to whoever comes in.
+// is kept in memory for as long as it lasts: when it began, told to everyone there and to whoever comes in. The one
+// thing in storage is today's list of who came in, for the join mails to the owner (noteJoin).
 // Based on zengarden-pvp (beatthemaster/pvp-worker): origins, hibernation, the rate window, unique names.
 
 const ROOM_NAME = 'world';
@@ -32,7 +33,22 @@ const RATE_MAX = STATE_HZ * 10 * 2; // twice what a well-behaved visitor sends
 export interface Env {
   ROOM: DurableObjectNamespace<WorldRoom>;
   ALLOWED_ORIGINS: string;
+  // Who is told by email when someone new comes in (see `noteJoin`): the owner's address, a verified Email Routing
+  // destination kept as a secret (this repository is public), the address it comes from on the site's own domain, and
+  // the origins whose visitors count (not a local copy of the site). Without them, nobody is told.
+  EMAIL?: SendEmail;
+  NOTIFY_TO?: string;
+  NOTIFY_FROM?: string;
+  NOTIFY_ORIGINS?: string;
 }
+
+// Joins are told by email in batches: the first one starts a short wait, and everyone who comes in meanwhile goes in
+// the same mail. Each visitor at most once a day (a reconnect or a new tab is not a new visitor), and at most
+// NOTE_MAX_PER_DAY mails a day, whatever happens.
+export const NOTE_WAIT_MS = 60_000;
+export const NOTE_MAX_PER_DAY = 40;
+const NOTE_KEEP_IDS = 5000;
+type NoteBook = { day: string; ids: string[]; mails: number; pending: string[] };
 
 // What a socket carries: who it is, where they are (null until their first state), its rate window, when they last
 // spoke, and whether it has been let go (replaced by a newer socket of the same visitor).
@@ -89,7 +105,44 @@ export class WorldRoom extends DurableObject<Env> {
     const member: Member = { id, name: uniqueName(name, taken), s: null, n: 0, at: Date.now() };
     server.serializeAttachment(member);
     this.send(server, { t: 'welcome', id, name: member.name, counts: this.counts() });
+    if (allowedOrigin(request.headers.get('Origin') ?? '', this.env.NOTIFY_ORIGINS ?? '')) await this.noteJoin(id, member.name);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // Someone has come in: put down for the next mail, unless they were already today.
+  private async noteJoin(id: string, name: string) {
+    if (!this.env.EMAIL || !this.env.NOTIFY_TO || !this.env.NOTIFY_FROM) return;
+    const book = await this.noteBook();
+    if (book.ids.includes(id)) return;
+    book.ids.push(id);
+    if (book.ids.length > NOTE_KEEP_IDS) book.ids.splice(0, book.ids.length - NOTE_KEEP_IDS);
+    book.pending.push(name);
+    await this.ctx.storage.put('notes', book);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + NOTE_WAIT_MS);
+  }
+
+  // Today's record of who was told about (a new day starts it afresh, by Turkey's clock).
+  private async noteBook(): Promise<NoteBook> {
+    const day = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+    const book = (await this.ctx.storage.get<NoteBook>('notes')) ?? { day, ids: [], mails: 0, pending: [] };
+    return book.day === day ? book : { day, ids: [], mails: 0, pending: book.pending };
+  }
+
+  // The wait is over: one mail with everyone who came in meanwhile.
+  async alarm(): Promise<void> {
+    const book = await this.noteBook();
+    const names = book.pending;
+    book.pending = [];
+    if (names.length && book.mails < NOTE_MAX_PER_DAY && this.env.EMAIL && this.env.NOTIFY_TO && this.env.NOTIFY_FROM) {
+      book.mails += 1;
+      const { subject, text } = joinMail(names, this.members().length);
+      try {
+        await this.env.EMAIL.send({ from: { email: this.env.NOTIFY_FROM, name: '7 Gates' }, to: this.env.NOTIFY_TO, subject, text });
+      } catch (e) {
+        console.error('join mail failed', e instanceof Error ? e.message : e);
+      }
+    }
+    await this.ctx.storage.put('notes', book);
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -284,6 +337,16 @@ export class WorldRoom extends DurableObject<Env> {
 async function publicId(key: string) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`world:${key}`));
   return Array.from(new Uint8Array(bytes).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// The mail about who came in: their names (the first few, then how many more) and how many are in the world now.
+export function joinMail(names: string[], online: number): { subject: string; text: string } {
+  const shown = names.slice(0, 5);
+  const more = names.length - shown.length;
+  const who = more > 0 ? `${shown.join(', ')} ve ${more} kişi daha` : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} ve ${shown[shown.length - 1]}` : shown[0];
+  const subject = names.length === 1 ? `7 Gates: ${shown[0]} katıldı` : `7 Gates: ${names.length} kişi katıldı`;
+  const text = `${who} 7 Gates'e katıldı.\nŞu an dünyada ${online} kişi var.\n\nhttps://7gates.cihataykas.com\n`;
+  return { subject, text };
 }
 
 function uniqueName(base: string, existing: string[]): string {

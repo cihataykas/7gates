@@ -42,7 +42,8 @@ npm run world:server
 The live site is deployed by its owner. `.github/workflows/deploy.yml` builds every push and pull request; it deploys
 `main` (Cloudflare Worker `seven-gates`, `wrangler.jsonc`) only where the repository has the `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID` secrets, so a fork can deploy its own copy by adding them (and its own domain). The presence
-server deploys by hand with `.github/workflows/world-server.yml`.
+server deploys by hand with `.github/workflows/world-server.yml`; it mails the owner when someone joins only if the
+optional `NOTIFY_TO` secret is set (see `worker/README.md`).
 
 ## License
 

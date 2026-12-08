@@ -3,7 +3,13 @@
   "name": "cihataykas-world-test",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-20",
-  "vars": { "ALLOWED_ORIGINS": "http://localhost:3001" },
+  "vars": {
+    "ALLOWED_ORIGINS": "http://localhost:3001",
+    "NOTIFY_TO": "owner@example.com",
+    "NOTIFY_FROM": "7gates@example.com",
+    "NOTIFY_ORIGINS": "http://localhost:3001"
+  },
+  "send_email": [{ "name": "EMAIL" }],
   "durable_objects": {
     "bindings": [{ "name": "ROOM", "class_name": "WorldRoom" }]
   },

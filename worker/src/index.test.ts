@@ -1,6 +1,8 @@
+import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import type { NetState, ServerMessage } from '../../src/app/world/net/protocol';
+import { joinMail, type Env } from './index';
 
 const origin = 'http://localhost:3001';
 const worker = exports as unknown as { default: { fetch(request: Request): Promise<Response> } };
@@ -231,5 +233,45 @@ describe('what everyone sees', () => {
     say(a, at('underworld'));
     expect(((await a.next('peers')) as { woke?: unknown }).woke).toBeUndefined();
     [a, b, c].forEach((x) => x.ws.close());
+  });
+});
+
+describe('telling the owner who came in', () => {
+  it('writes one mail for everyone who came in during the wait', () => {
+    expect(joinMail(['Ayşe'], 3)).toEqual({ subject: '7 Gates: Ayşe katıldı', text: "Ayşe 7 Gates'e katıldı.\nŞu an dünyada 3 kişi var.\n\nhttps://7gates.cihataykas.com\n" });
+    expect(joinMail(['Ayşe', 'Can'], 2).text.startsWith("Ayşe ve Can 7 Gates'e katıldı.")).toBe(true);
+    const many = joinMail(['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'], 7);
+    expect(many.subject).toBe('7 Gates: 7 kişi katıldı');
+    expect(many.text.startsWith("a1, a2, a3, a4, a5 ve 2 kişi daha 7 Gates'e katıldı.")).toBe(true);
+  });
+
+  it('puts each visitor down once a day, and sends what has gathered when the wait is over', async () => {
+    const ns = (env as unknown as Env).ROOM;
+    const room = ns.get(ns.idFromName('world'));
+    await runDurableObjectAlarm(room); // whatever the tests before left waiting
+    const key = newKey();
+    const a = await connect('Zeynep', key);
+    await a.next('welcome');
+    a.ws.close();
+    const again = await connect('Zeynep', key); // a reconnect: not a new visitor
+    await again.next('welcome');
+    const b = await connect('Yusuf');
+    await b.next('welcome');
+    type Book = { ids: string[]; mails: number; pending: string[] };
+    const before = await runInDurableObject(room, async (_, state) => ({
+      book: await state.storage.get<Book>('notes'),
+      alarm: await state.storage.getAlarm(),
+    }));
+    expect(before.book?.pending).toEqual(['Zeynep', 'Yusuf']);
+    expect(before.alarm).not.toBeNull();
+    expect(await runDurableObjectAlarm(room)).toBe(true);
+    const after = await runInDurableObject(room, (_, state) => state.storage.get<Book>('notes'));
+    expect(after?.pending).toEqual([]);
+    expect(after?.mails).toBe((before.book?.mails ?? 0) + 1);
+    // Zeynep again, the same day: nothing new to tell
+    const third = await connect('Zeynep', key);
+    await third.next('welcome');
+    expect((await runInDurableObject(room, (_, state) => state.storage.get<Book>('notes')))?.pending).toEqual([]);
+    [again, b, third].forEach((x) => x.ws.close());
   });
 });
