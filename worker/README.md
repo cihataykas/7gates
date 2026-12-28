@@ -2,8 +2,8 @@
 
 A Cloudflare Worker with one Durable Object, the room (`WorldRoom`, named `world`): the one shared world everyone
 joins, up to 200 travelers. Visitors open a WebSocket at `/v1/world`; the room passes every visitor's state and chat
-on to the others in the same realm and keeps per-realm headcounts. The only thing stored is today's list of who came
-in, for the join mails below. Protocol: `src/app/world/net/protocol.ts`.
+on to the others in the same realm and keeps per-realm headcounts. The only things stored are today's list of who
+came in and the owner's subscribed browsers, for the join mails and notifications below. Protocol: `src/app/world/net/protocol.ts`.
 Based on zengarden-pvp (beatthemaster/pvp-worker), without WebRTC: walking and talking need no peer-to-peer link.
 
 ## Local development
@@ -33,3 +33,8 @@ Lives at `https://world.cihataykas.com` (a custom domain on the cihataykas.com C
   that count are `NOTIFY_ORIGINS` (both in wrangler.jsonc), and the recipient is the `NOTIFY_TO` secret: put a verified
   Email Routing destination address in the `world-server` environment's `NOTIFY_TO` secret and the deploy sets it on
   the worker. Without it nothing is sent.
+- **Join notifications:** the same joins, told at once as a browser notification (Web Push, `src/push.ts`), at most 100 a
+  day. Put a random key of 16 characters or more in the `world-server` environment's `PUSH_KEY` secret and deploy, then
+  open `https://7gates.cihataykas.com/notify` in each browser that should be told, enter the key and allow
+  notifications. The page need not stay open, but the browser must be running. The VAPID key pair is made by the room
+  itself and kept in its storage. Locally, put `PUSH_KEY=...` in `worker/.dev.vars`.

@@ -1,0 +1,41 @@
+.page {
+  width: 100%;
+  max-width: 26rem;
+  margin: 15vh auto 0;
+  padding: 0 1.25rem 2rem;
+  color: #222;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+
+  h1 {
+    margin: 0 0 0.5rem;
+    font-size: 1.5rem;
+  }
+
+  form {
+    display: grid;
+    gap: 0.5rem;
+    margin: 1.5rem 0 1rem;
+  }
+
+  input,
+  button {
+    width: 100%;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid #777;
+    border-radius: 6px;
+    font: inherit;
+  }
+
+  button {
+    border-color: #222;
+    background: #222;
+    color: #fff;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+  }
+}

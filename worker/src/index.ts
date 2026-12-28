@@ -16,13 +16,15 @@ import {
   type Peer,
   type ServerMessage,
 } from '../../src/app/world/net/protocol';
+import { newVapidKeys, readSubscription, sendPush, type PushSubscriptionData, type VapidKeys } from './push';
 
 // The world's presence server. A visitor opens one WebSocket at /v1/world and joins the room: the one shared world
 // (a Durable Object), up to ROOM_CAP people. The room passes each visitor's state on to the others who can see their
 // realm (`sees`: the same realm, and from the sky world every island), passes on what they say to that realm, and keeps everyone's headcounts. Nothing is stored: who is where lives on the sockets themselves
 // (hibernation attachments), and is gone when they close. What is going on in a realm (the demon awake, see EVENTS)
-// is kept in memory for as long as it lasts: when it began, told to everyone there and to whoever comes in. The one
-// thing in storage is today's list of who came in, for the join mails to the owner (noteJoin).
+// is kept in memory for as long as it lasts: when it began, told to everyone there and to whoever comes in. The only
+// things in storage are today's list of who came in, for telling the owner (noteJoin), and the owner's browsers that
+// are told by push notification.
 // Based on zengarden-pvp (beatthemaster/pvp-worker): origins, hibernation, the rate window, unique names.
 
 const ROOM_NAME = 'world';
@@ -40,15 +42,27 @@ export interface Env {
   NOTIFY_TO?: string;
   NOTIFY_FROM?: string;
   NOTIFY_ORIGINS?: string;
+  // The owner's key (a secret): whoever has it can have joins told to their browser too, at once (/notify on the site).
+  // Without it no browser can subscribe.
+  PUSH_KEY?: string;
 }
 
 // Joins are told by email in batches: the first one starts a short wait, and everyone who comes in meanwhile goes in
 // the same mail. Each visitor at most once a day (a reconnect or a new tab is not a new visitor), and at most
 // NOTE_MAX_PER_DAY mails a day, whatever happens.
-export const NOTE_WAIT_MS = 60_000;
-export const NOTE_MAX_PER_DAY = 40;
+const NOTE_WAIT_MS = 60_000;
+const NOTE_MAX_PER_DAY = 40;
 const NOTE_KEEP_IDS = 5000;
-type NoteBook = { day: string; ids: string[]; mails: number; pending: string[] };
+type NoteBook = { day: string; ids: string[]; mails: number; pending: string[]; pushes?: number };
+
+// Joins are told by push the moment they happen, one by one, under the same once-a-day rule.
+const PUSH_MAX_PER_DAY = 100;
+const PUSH_MAX_BROWSERS = 10;
+const PUSH_KEY_MIN = 16;
+const PUSH_BODY_MAX = 4096;
+const SITE = 'https://7gates.cihataykas.com';
+type PushBook = { vapid: VapidKeys; to: PushSubscriptionData[] };
+type PushNote = { title: string; body: string };
 
 // What a socket carries: who it is, where they are (null until their first state), its rate window, when they last
 // spoke, and whether it has been let go (replaced by a newer socket of the same visitor).
@@ -58,6 +72,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/v1/health') return json({ ok: true, protocol: PROTOCOL });
+    if (url.pathname === '/v1/push') return pushRoute(request, env);
     if (url.pathname !== '/v1/world') return json({ error: 'not_found' }, 404);
     if (!allowedOrigin(request.headers.get('Origin') ?? '', env.ALLOWED_ORIGINS)) return json({ error: 'origin_not_allowed' }, 403);
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return json({ error: 'expected_websocket' }, 426);
@@ -109,16 +124,71 @@ export class WorldRoom extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  // Someone has come in: put down for the next mail, unless they were already today.
+  // Someone has come in: pushed to the owner's browsers now and put down for the next mail, unless they were already
+  // today.
   private async noteJoin(id: string, name: string) {
-    if (!this.env.EMAIL || !this.env.NOTIFY_TO || !this.env.NOTIFY_FROM) return;
+    const mail = !!(this.env.EMAIL && this.env.NOTIFY_TO && this.env.NOTIFY_FROM);
+    const push = !!(await this.ctx.storage.get<PushBook>('push'))?.to.length;
+    if (!mail && !push) return;
     const book = await this.noteBook();
     if (book.ids.includes(id)) return;
     book.ids.push(id);
     if (book.ids.length > NOTE_KEEP_IDS) book.ids.splice(0, book.ids.length - NOTE_KEEP_IDS);
-    book.pending.push(name);
+    const pushing = push && (book.pushes ?? 0) < PUSH_MAX_PER_DAY;
+    if (pushing) book.pushes = (book.pushes ?? 0) + 1;
+    if (mail) book.pending.push(name);
     await this.ctx.storage.put('notes', book);
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + NOTE_WAIT_MS);
+    // Not waited for: the visitor's way in is not held up by it.
+    if (pushing) this.ctx.waitUntil(this.push(joinPush(name, this.members().length)));
+    if (mail && (await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + NOTE_WAIT_MS);
+  }
+
+  // The server's public key, which a browser subscribes with. The pair is made the first time and kept.
+  async pushKey(): Promise<string> {
+    return (await this.pushBook()).vapid.publicKey;
+  }
+
+  // One more browser of the owner's (its key already checked), told so at once: it shows that it works.
+  async subscribe(to: PushSubscriptionData): Promise<boolean> {
+    const book = await this.pushBook();
+    book.to = [...book.to.filter((s) => s.endpoint !== to.endpoint), to].slice(-PUSH_MAX_BROWSERS);
+    await this.ctx.storage.put('push', book);
+    return this.push({ title: '7 Gates', body: 'Bildirimler açık. Biri girince buradan haber vereceğim.' }, to.endpoint);
+  }
+
+  private async pushBook(): Promise<PushBook> {
+    const kept = await this.ctx.storage.get<PushBook>('push');
+    if (kept) return kept;
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const book = (await this.ctx.storage.get<PushBook>('push')) ?? { vapid: await newVapidKeys(), to: [] };
+      await this.ctx.storage.put('push', book);
+      return book;
+    });
+  }
+
+  // To the owner's browsers (or one of them). Those that have let go of their subscription are forgotten.
+  private async push(note: PushNote, only?: string): Promise<boolean> {
+    const { vapid, to } = await this.pushBook();
+    const gone = new Set<string>();
+    let sent = false;
+    await Promise.all(
+      to
+        .filter((s) => !only || s.endpoint === only)
+        .map(async (s) => {
+          try {
+            const result = await sendPush(s, note, vapid, SITE);
+            if (result === 'sent') sent = true;
+            if (result === 'gone') gone.add(s.endpoint);
+          } catch (e) {
+            console.error('join push failed', e instanceof Error ? e.message : e);
+          }
+        }),
+    );
+    if (gone.size) {
+      const book = await this.pushBook();
+      await this.ctx.storage.put('push', { ...book, to: book.to.filter((s) => !gone.has(s.endpoint)) });
+    }
+    return sent;
   }
 
   // Today's record of who was told about (a new day starts it afresh, by Turkey's clock).
@@ -337,6 +407,47 @@ export class WorldRoom extends DurableObject<Env> {
 async function publicId(key: string) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`world:${key}`));
   return Array.from(new Uint8Array(bytes).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// /v1/push: GET the key to subscribe with, POST a browser's subscription with the owner's key (Authorization: Bearer).
+async function pushRoute(request: Request, env: Env): Promise<Response> {
+  const origin = request.headers.get('Origin') ?? '';
+  if (!allowedOrigin(origin, env.ALLOWED_ORIGINS)) return json({ error: 'origin_not_allowed' }, 403);
+  const reply = (value: unknown, status = 200) => {
+    const response = json(value, status);
+    response.headers.set('Access-Control-Allow-Origin', origin);
+    response.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    response.headers.set('Vary', 'Origin');
+    return response;
+  };
+  if (request.method === 'OPTIONS') return reply({});
+  if (!env.PUSH_KEY || env.PUSH_KEY.length < PUSH_KEY_MIN) return reply({ error: 'push_off' }, 503);
+  const room = env.ROOM.get(env.ROOM.idFromName(ROOM_NAME));
+  if (request.method === 'GET') return reply({ key: await room.pushKey() });
+  if (request.method !== 'POST') return reply({ error: 'method_not_allowed' }, 405);
+  const given = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+  if (!(await sameKey(given, env.PUSH_KEY))) return reply({ error: 'wrong_key' }, 401);
+  const text = await request.text();
+  let to: PushSubscriptionData | null = null;
+  try {
+    if (text.length <= PUSH_BODY_MAX) to = readSubscription(JSON.parse(text));
+  } catch {
+    // Not JSON.
+  }
+  if (!to) return reply({ error: 'bad_request' }, 400);
+  return reply({ ok: await room.subscribe(to) });
+}
+
+// Compared by hash, in constant time.
+async function sameKey(a: string, b: string): Promise<boolean> {
+  const hash = async (s: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+  const [x, y] = [await hash(a), await hash(b)];
+  return x.reduce((differ, byte, i) => differ | (byte ^ y[i]), 0) === 0;
+}
+
+// The notification about someone who came in.
+export function joinPush(name: string, online: number): PushNote {
+  return { title: `${name} 7 Gates'e girdi`, body: `Şu an dünyada ${online} kişi var.` };
 }
 
 // The mail about who came in: their names (the first few, then how many more) and how many are in the world now.

@@ -7,7 +7,8 @@
     "ALLOWED_ORIGINS": "http://localhost:3001",
     "NOTIFY_TO": "owner@example.com",
     "NOTIFY_FROM": "7gates@example.com",
-    "NOTIFY_ORIGINS": "http://localhost:3001"
+    "NOTIFY_ORIGINS": "http://localhost:3001",
+    "PUSH_KEY": "test-owner-key-0123456789"
   },
   "send_email": [{ "name": "EMAIL" }],
   "durable_objects": {
