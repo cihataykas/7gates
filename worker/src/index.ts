@@ -45,8 +45,8 @@ export interface Env {
 // Joins are told by email in batches: the first one starts a short wait, and everyone who comes in meanwhile goes in
 // the same mail. Each visitor at most once a day (a reconnect or a new tab is not a new visitor), and at most
 // NOTE_MAX_PER_DAY mails a day, whatever happens.
-export const NOTE_WAIT_MS = 60_000;
-export const NOTE_MAX_PER_DAY = 40;
+const NOTE_WAIT_MS = 60_000;
+const NOTE_MAX_PER_DAY = 40;
 const NOTE_KEEP_IDS = 5000;
 type NoteBook = { day: string; ids: string[]; mails: number; pending: string[] };
 
