@@ -12,30 +12,15 @@
     font-size: 1.5rem;
   }
 
-  form {
-    display: grid;
-    gap: 0.5rem;
-    margin: 1.5rem 0 1rem;
-  }
-
-  input,
   button {
     width: 100%;
+    margin: 0.5rem 0;
     padding: 0.7rem 0.8rem;
-    border: 1px solid #777;
+    border: 0;
     border-radius: 6px;
-    font: inherit;
-  }
-
-  button {
-    border-color: #222;
     background: #222;
     color: #fff;
+    font: inherit;
     cursor: pointer;
-
-    &:disabled {
-      opacity: 0.6;
-      cursor: default;
-    }
   }
 }

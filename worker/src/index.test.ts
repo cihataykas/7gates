@@ -1,9 +1,8 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { exports } from 'cloudflare:workers';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { NetState, ServerMessage } from '../../src/app/world/net/protocol';
 import { joinMail, type Env } from './index';
-import { encrypt, fromBase64Url, toBase64Url } from './push';
 
 const origin = 'http://localhost:3001';
 const worker = exports as unknown as { default: { fetch(request: Request): Promise<Response> } };
@@ -274,108 +273,5 @@ describe('telling the owner who came in', () => {
     await third.next('welcome');
     expect((await runInDurableObject(room, (_, state) => state.storage.get<Book>('notes')))?.pending).toEqual([]);
     [again, b, third].forEach((x) => x.ws.close());
-  });
-});
-
-describe('telling the owner by push', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  const ask = (method: string, body?: unknown, key = 'test-owner-key-0123456789', from = origin) =>
-    worker.default.fetch(
-      new Request('https://world.test/v1/push', { method, headers: { Origin: from, Authorization: `Bearer ${key}` }, body: body ? JSON.stringify(body) : undefined }),
-    );
-
-  // A browser: its subscription, and how it reads what it is sent.
-  async function browser(endpoint: string) {
-    const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
-    const own = new Uint8Array((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer);
-    const auth = crypto.getRandomValues(new Uint8Array(16));
-    const hkdf = async (secret: BufferSource, salt: BufferSource, info: Uint8Array, bytes: number) =>
-      crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info } as never, await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveBits']), bytes * 8);
-    const text = (s: string) => new TextEncoder().encode(s);
-    const read = async (body: Uint8Array) => {
-      const salt = body.slice(0, 16);
-      const theirs = body.slice(21, 86);
-      const shared = await crypto.subtle.deriveBits(
-        { name: 'ECDH', public: await crypto.subtle.importKey('raw', theirs, { name: 'ECDH', namedCurve: 'P-256' }, false, []) } as never,
-        pair.privateKey,
-        256,
-      );
-      const secret = await hkdf(shared, auth, new Uint8Array([...text('WebPush: info\0'), ...own, ...theirs]), 32);
-      const key = await crypto.subtle.importKey('raw', await hkdf(secret, salt, text('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['decrypt']);
-      const iv = await hkdf(secret, salt, text('Content-Encoding: nonce\0'), 12);
-      const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, body.slice(86)));
-      return JSON.parse(new TextDecoder().decode(plain.slice(0, -1))) as { title: string; body: string };
-    };
-    return { subscription: { endpoint, keys: { p256dh: toBase64Url(own), auth: toBase64Url(auth) } }, read };
-  }
-
-  it('encrypts as in RFC 8291, section 5', async () => {
-    const publicKey = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8';
-    const raw = fromBase64Url(publicKey);
-    const curve = { name: 'ECDH', namedCurve: 'P-256' };
-    const jwk = { kty: 'EC', crv: 'P-256', x: toBase64Url(raw.slice(1, 33)), y: toBase64Url(raw.slice(33)), d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw' };
-    const pair = {
-      publicKey: await crypto.subtle.importKey('raw', raw, curve, true, []),
-      privateKey: await crypto.subtle.importKey('jwk', jwk, curve, true, ['deriveBits']),
-    } as CryptoKeyPair;
-    const keys = {
-      p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
-      auth: 'BTBZMqHH6r4Tts7J_aSIgg',
-    };
-    const body = await encrypt('When I grow up, I want to be a watermelon', keys, pair, fromBase64Url('DGv6ra1nlYgDCS1FRnbzlw'));
-    expect(toBase64Url(body)).toBe(
-      'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN',
-    );
-  });
-
-  it('takes subscriptions only from the site, with the owner’s key', async () => {
-    const { subscription } = await browser('https://push.test/x');
-    expect((await ask('GET', undefined, '', 'https://evil.example')).status).toBe(403);
-    expect((await ask('POST', subscription, 'not-the-owner-key')).status).toBe(401);
-    expect((await ask('POST', { endpoint: 'http://push.test/x', keys: subscription.keys })).status).toBe(400);
-    expect((await ask('POST', { hello: 1 })).status).toBe(400);
-  });
-
-  it('tells a subscribed browser at once, each visitor once a day, and forgets a browser that is gone', async () => {
-    const sent: { url: string; headers: Headers; body: Uint8Array }[] = [];
-    let status = 201;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      sent.push({ url: String(url), headers: new Headers(init?.headers as HeadersInit), body: init?.body as Uint8Array });
-      return new Response(null, { status });
-    });
-    const { key: serverKey } = (await (await ask('GET')).json()) as { key: string };
-    expect(await (await ask('GET')).json()).toEqual({ key: serverKey });
-
-    const me = await browser('https://push.test/me');
-    expect(await (await ask('POST', me.subscription)).json()).toEqual({ ok: true });
-    expect((await me.read(sent[0].body)).title).toBe('7 Gates');
-
-    // Signed by the key the browser subscribed with, for that push service.
-    const [, token, k] = sent[0].headers.get('Authorization')!.match(/^vapid t=(.+), k=(.+)$/)!;
-    expect(k).toBe(serverKey);
-    const [head, claims, signature] = token.split('.');
-    expect(JSON.parse(new TextDecoder().decode(fromBase64Url(claims)))).toMatchObject({ aud: 'https://push.test' });
-    const verifier = await crypto.subtle.importKey('raw', fromBase64Url(k), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-    expect(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, verifier, fromBase64Url(signature), new TextEncoder().encode(`${head}.${claims}`))).toBe(true);
-
-    const visitor = newKey();
-    const a = await connect('Defne', visitor);
-    await vi.waitFor(() => expect(sent.length).toBe(2));
-    expect((await me.read(sent[1].body)).title).toBe("Defne 7 Gates'e girdi");
-    const again = await connect('Defne', visitor);
-    await again.next('welcome');
-    await settle();
-    expect(sent.length).toBe(2);
-
-    status = 410;
-    const b = await connect('Emre');
-    await vi.waitFor(() => expect(sent.length).toBe(3));
-    await settle();
-    const c = await connect('Figen');
-    await c.next('welcome');
-    await settle();
-    expect(sent.length).toBe(3);
-    [a, again, b, c].forEach((x) => x.ws.close());
   });
 });

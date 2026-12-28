@@ -46,7 +46,6 @@ jobs:
     environment: world-server
     env:
       NOTIFY_TO: ${{ secrets.NOTIFY_TO }}
-      PUSH_KEY: ${{ secrets.PUSH_KEY }}
     defaults:
       run:
         working-directory: worker
@@ -67,14 +66,6 @@ jobs:
       - name: Join mail address
         if: env.NOTIFY_TO != ''
         run: printf '%s' "$NOTIFY_TO" | npx wrangler secret put NOTIFY_TO
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      # The owner's key for join notifications (/notify on the site), an optional environment secret, 16 characters or
-      # more. Without it no browser can subscribe.
-      - name: Join notification key
-        if: env.PUSH_KEY != ''
-        run: printf '%s' "$PUSH_KEY" | npx wrangler secret put PUSH_KEY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
